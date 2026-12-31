@@ -38,7 +38,7 @@ To remove Eave, run the same line with `| sh -s -- --remove` at the end.
 >
 > An Apple developer account would fix that. It costs $99 a year, and one account covers every app I make. Each one could be a normal DMG: download it, open it, done.
 >
-> If Eave makes your day a little easier, you can help make the next app easier for everyone. Email **[ugrejakirtan0@gmail.com](mailto:ugrejakirtan0@gmail.com)**.
+> If Eave makes your day a little easier, you can help make the next app easier for everyone. Sponsorship is by email only: **[ugrejakirtan0@gmail.com](mailto:ugrejakirtan0@gmail.com)**.
 
 ## What each edge does
 
