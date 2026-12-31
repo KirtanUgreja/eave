@@ -69,7 +69,7 @@ You need the Xcode Command Line Tools and [Blood](https://blood-lang.org) 0.0.28
 
 ## More
 
-[Using Eave](docs/using.md) · [How it works](docs/how-it-works.md)
+[Website](https://eave-one.vercel.app) · [Using Eave](docs/using.md) · [How it works](docs/how-it-works.md)
 
 <div align="center"><sub>
 
