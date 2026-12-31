@@ -10,6 +10,7 @@ flowchart LR
 | File | Holds |
 |---|---|
 | `gesture.blood` | Tells a slide from a stray touch. Pure, so it is easy to test. |
+| `corner.blood` | Spots a double tap in a corner. Also pure. |
 | `app.blood` | The app's state, and what each slide does |
 | `settings.blood` | Settings, and saving them |
 | `screens.blood`, `launcher.blood`, `widgets.blood` | The interface |

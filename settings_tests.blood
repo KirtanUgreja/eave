@@ -48,5 +48,35 @@ test "items move one place and stop at the ends" {
 test "switching gestures off turns every edge off" {
     let s = Settings.fresh()
     s.enabled = false
-    for rim in s.rules().rims { assert !rim.on }
+    for rim in s.rules("").rims { assert !rim.on }
+}
+
+test "settings saved before apps had their own edges still load" {
+    provide { std.sys.MemFs } {
+        let s = Settings.fresh()
+        s.edges[1].sens = 2.0
+        let old = std.json.encode(s).replace("\"apps\":[],", "")
+        let from = old.find("\"corners\":") ?? 0
+        let to = old.find("\"guarding\":") ?? 0
+        old = "${old[0..from]}${old[to..old.len()]}"
+        assert !old.contains("\"apps\"") && !old.contains("\"corners\"")
+        std.sys.Fs.make_dir_all("cfg")?
+        std.sys.write_text("cfg/settings.json", old)?
+        let got = load("cfg")
+        assert got.edges[1].sens == 2.0 && got.apps.is_empty() && got.corners.len() == 4
+    }
+}
+
+test "an app's own edges survive a round trip, and a broken set is repaired" {
+    provide { std.sys.MemFs } {
+        let s = Settings.fresh()
+        let mine = s.edges.clone()
+        mine[1].action = .Launcher
+        s.apps.push(AppEdges { id: "a.b", name: "B", path: "/B.app", edges: move mine })
+        s.apps.push(AppEdges { id: "c.d", name: "D", path: "/D.app", edges: [] })
+        save("cfg", s)?
+        let got = load("cfg")
+        assert got.edge("a.b", 1).action == .Launcher && got.edge("", 1).action == .Volume
+        assert got.edge("unknown", 1).action == .Volume && got.apps[1].edges.len() == 4
+    }
 }

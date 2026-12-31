@@ -1,0 +1,71 @@
+namespace edgeglide
+
+const ALL: [bool; 4] = [true, true, true, true]
+
+fn easy() -> Rules { Rules { rims: [Rim {}, Rim {}, Rim {}, Rim {}], guarding: .Balanced } }
+
+/// One tap from `t`, lasting `secs`, ending `drift` to the right. Returns what its lift reports.
+fn tap(mut g: Tapper, on: [bool; 4], r: Rules, x: f32, y: f32, t: f64, secs: f64, drift: f32, base: Touch) -> Option<u64> {
+    let _ = double_tap(mut g, on, r, Touch { x, y, t, ..base })
+    let _ = double_tap(mut g, on, r, Touch { x: x + drift, y, t: t + secs * 0.5, ..base })
+    double_tap(mut g, on, r, Touch { fingers: 0, x: 0.0, y: 0.0, t: t + secs, move_ago: base.move_ago })
+}
+
+fn still() -> Touch { Touch { x: 0.0, y: 0.0, t: 0.0 } }
+
+test "a double tap answers in each corner, and a single tap does not" {
+    let spots: [(f32, f32); 4] = [(0.05, 0.95), (0.95, 0.95), (0.05, 0.05), (0.95, 0.05)]
+    for i in 0..4u64 {
+        let g = Tapper {}
+        assert tap(mut g, ALL, easy(), spots[i].0, spots[i].1, 1.0, 0.08, 0.0, still()) == .None
+        assert tap(mut g, ALL, easy(), spots[i].0, spots[i].1, 1.2, 0.08, 0.0, still()) == .Some(i)
+        // A third tap starts over.
+        assert tap(mut g, ALL, easy(), spots[i].0, spots[i].1, 1.4, 0.08, 0.0, still()) == .None
+    }
+}
+
+test "slow, long, drifting or mismatched taps are ignored" {
+    let g = Tapper {}
+    let _ = tap(mut g, ALL, easy(), 0.05, 0.95, 1.0, 0.08, 0.0, still())
+    assert tap(mut g, ALL, easy(), 0.05, 0.95, 2.0, 0.08, 0.0, still()) == .None
+    g = Tapper {}
+    let _ = tap(mut g, ALL, easy(), 0.05, 0.95, 1.0, 0.5, 0.0, still())
+    assert tap(mut g, ALL, easy(), 0.05, 0.95, 1.6, 0.5, 0.0, still()) == .None
+    g = Tapper {}
+    let _ = tap(mut g, ALL, easy(), 0.05, 0.95, 1.0, 0.08, 0.06, still())
+    assert tap(mut g, ALL, easy(), 0.05, 0.95, 1.2, 0.08, 0.06, still()) == .None
+    g = Tapper {}
+    let _ = tap(mut g, ALL, easy(), 0.05, 0.95, 1.0, 0.08, 0.0, still())
+    assert tap(mut g, ALL, easy(), 0.95, 0.95, 1.2, 0.08, 0.0, still()) == .None
+    g = Tapper {}
+    let _ = tap(mut g, ALL, easy(), 0.5, 0.5, 1.0, 0.08, 0.0, still())
+    assert tap(mut g, ALL, easy(), 0.5, 0.5, 1.2, 0.08, 0.0, still()) == .None
+}
+
+test "pressing the trackpad twice is a double-click, not a double tap" {
+    let g = Tapper {}
+    let press = Touch { move_ago: 0.04, ..still() }
+    let _ = tap(mut g, ALL, easy(), 0.95, 0.05, 1.0, 0.08, 0.0, press)
+    assert tap(mut g, ALL, easy(), 0.95, 0.05, 1.2, 0.08, 0.0, press) == .None
+}
+
+test "typing, a missing key, an unused corner and a second finger all prevent it" {
+    let g = Tapper {}
+    let typing = Touch { key_ago: 0.2, ..still() }
+    let _ = tap(mut g, ALL, easy(), 0.05, 0.95, 1.0, 0.08, 0.0, typing)
+    assert tap(mut g, ALL, easy(), 0.05, 0.95, 1.2, 0.08, 0.0, typing) == .None
+    let keyed = Rules { need_mods: 4, ..easy() }
+    g = Tapper {}
+    let _ = tap(mut g, ALL, keyed, 0.05, 0.95, 1.0, 0.08, 0.0, still())
+    assert tap(mut g, ALL, keyed, 0.05, 0.95, 1.2, 0.08, 0.0, still()) == .None
+    let holding = Touch { mods: 4, ..still() }
+    let _ = tap(mut g, ALL, keyed, 0.05, 0.95, 2.0, 0.08, 0.0, holding)
+    assert tap(mut g, ALL, keyed, 0.05, 0.95, 2.2, 0.08, 0.0, holding) == .Some(0)
+    g = Tapper {}
+    let _ = tap(mut g, [false, true, true, true], easy(), 0.05, 0.95, 1.0, 0.08, 0.0, still())
+    assert tap(mut g, [false, true, true, true], easy(), 0.05, 0.95, 1.2, 0.08, 0.0, still()) == .None
+    g = Tapper {}
+    let two = Touch { fingers: 2, ..still() }
+    let _ = tap(mut g, ALL, easy(), 0.05, 0.95, 1.0, 0.08, 0.0, two)
+    assert tap(mut g, ALL, easy(), 0.05, 0.95, 1.2, 0.08, 0.0, two) == .None
+}

@@ -20,7 +20,8 @@ pub fn action_ix(a: Action) -> u64 {
 /// The height the window needs so that its page fits: the other pages are long, and scroll.
 pub fn win_height(s: State) -> f32 {
     if s.page != .Trackpad { return 660.0 }
-    716.0 + if s.devices == 0 || s.allowed & 1 == 0 { 66.0 } else { 0.0 }
+    // The row of apps grows a line for every four.
+    716.0 + 38.0 * ((s.cfg.apps.len() + 5) / 4).to_f32() + if s.devices == 0 || s.allowed & 1 == 0 { 66.0 } else { 0.0 }
 }
 
 fn doing(e: EdgeCfg) -> u64 { if e.on { action_ix(e.action) } else { OFF } }
@@ -95,10 +96,19 @@ fn top_bar(mut v: ui.View<Msg>, l: Look, s: State) {
 // ---- Edges --------------------------------------------------------------------------------------
 
 fn edges_page(mut v: ui.View<Msg>, l: Look, s: State) {
-    let tip = "The colored strips are where you can slide. Click one to change it."
+    let tip = "Slide on the strips, double-tap the corners. Click either to change it."
     let detail = if !s.cfg.enabled { "Edgeglide is paused. Turn it on at the top right." }
         else if s.cfg.need_key > 0 { "Hold ${KEY_SIGNS[s.cfg.need_key]} while you slide. $tip" } else { tip }
-    heading(mut v, l, "Slide one finger along an edge of your trackpad", detail)
+    let own = s.cfg.app_ix(s.view)
+    if own is .Some(at) && s.cfg.enabled {
+        let name = s.cfg.apps[at].name.clone()
+        v.row("own", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            let same = s.cfg.apps[at].edges == s.cfg.edges
+            let about = if same { "Same as All apps so far. Click a strip and change what it does." } else { "Used only while $name is in front." }
+            heading(mut v, l, "Edges for $name", "$about${if s.cfg.need_key > 0 { " Hold ${KEY_SIGNS[s.cfg.need_key]} to slide." } else { "" }}")
+            button(mut v, l, "remove", "Remove Setup", false, .RemoveOwn)
+        }
+    } else { heading(mut v, l, "Slide one finger along an edge of your trackpad", detail) }
     if s.devices == 0 {
         card(mut v, l, "none") { mut v => row(mut v, l, "row", "No trackpad found", "Connect a Magic Trackpad, or open the lid.") { mut _v => } }
     } else if s.allowed & 1 == 0 {
@@ -108,16 +118,62 @@ fn edges_page(mut v: ui.View<Msg>, l: Look, s: State) {
             }
         }
     }
+    app_row(mut v, l, s)
     let touched = s.touched()
     v.row("pad_row", ui.Box { justify: .Center }) { mut v => pad(mut v, l, s, touched) }
-    edge_card(mut v, l, s)
+    if s.corner is .Some(i) { corner_card(mut v, l, s, i) } else { edge_card(mut v, l, s) }
+}
+
+/// Whose edges are shown: all apps, one app that has its own, or a new one.
+fn app_row(mut v: ui.View<Msg>, l: Look, s: State) {
+    let count = s.cfg.apps.len() + 2
+    v.col("apps", ui.Box { gap: 6.0 }) { mut v =>
+        for r in 0..(count + 3) / 4 {
+            v.row_ix(r, ui.Box { gap: 8.0 }) { mut v =>
+                for i in r * 4..std.num.min(count, r * 4 + 4) { app_chip(mut v, l, s, i) }
+            }
+        }
+    }
+}
+
+fn app_chip(mut v: ui.View<Msg>, l: Look, s: State, i: u64) {
+    let adding = i == s.cfg.apps.len() + 1
+    let id = if i == 0 || adding { "" } else { s.cfg.apps[i - 1].id.clone() }
+    let name = if i == 0 { "All apps" } else if adding { "Add App…" } else { s.cfg.apps[i - 1].name.clone() }
+    let on = !adding && id == s.view
+    let fg = if on { rgb(0xffffff) } else { l.text }
+    let st = v.style(ui.Style {
+        bg: .Some(if on { l.accent } else { l.control }), hover_bg: .Some(if on { l.accent } else { l.hover }), corners: .Capsule
+        border_w: 1.0, border: .Some(if on { l.accent } else { l.line }), pad: ui.Insets.xy(10.0, 0.0), clip_children: true
+    })
+    let words = ink(mut v, 12.5, ui.FACE_MEDIUM, fg)
+    v.row_ix(i, ui.Box { w: fixed((COLUMN_W - 24.0) / 4.0), h: fixed(30.0), align: .Center, justify: .Center, gap: 6.0, style: st }) { mut v =>
+        v.on_click(if adding { .AddOwn } else { .View(id.clone()) })
+        v.describe_label(if adding { "Add an app with its own edges" } else { "Edges for $name" })
+        if !adding { v.describe_radio(on) }
+        if i == 0 || adding { symbol(mut v, "icon", if adding { "plus" } else { "square.stack" }, 12.0, fg) }
+        else { v.icon("icon", s.cfg.apps[i - 1].path, ui.Size { w: 18.0, h: 18.0 }, ui.IconSpec { kind: .File }) }
+        v.text("name", short(name, 15), words)
+    }
+}
+
+/// `name` cut to `most` letters.
+pub fn short(name: str, most: u64) -> str {
+    let out = ""
+    let n = 0u64
+    for c in name.chars() {
+        if n == most { return "${out.trim()}…" }
+        out.push_char(c)
+        n += 1
+    }
+    out
 }
 
 /// The edge the finger rests on, or 9.
 fn State.touched(s: State) -> u64 {
     if s.seen.phase is .Sliding(e) { return edge_ix(e) }
     if s.finger is .Some(f) {
-        for e in [Edge.Left, Edge.Right, Edge.Top, Edge.Bottom] { if depth(e, f.0, f.1) <= s.cfg.edges[edge_ix(e)].width { return edge_ix(e) } }
+        for e in [Edge.Left, Edge.Right, Edge.Top, Edge.Bottom] { if depth(e, f.0, f.1) <= s.cfg.edge(s.view, edge_ix(e)).width { return edge_ix(e) } }
     }
     9
 }
@@ -133,6 +189,7 @@ fn pad(mut v: ui.View<Msg>, l: Look, s: State, touched: u64) {
         for i in 0..4u64 { if i != s.edge { strip(mut v, l, s, i, touched == i) } }
         strip(mut v, l, s, s.edge, touched == s.edge)
         for i in 0..4u64 { strip_name(mut v, l, s, i) }
+        for i in 0..4u64 { corner_square(mut v, l, s, i) }
         if s.finger is .Some(f) {
             let d: f32 = 30.0
             let tip = v.style(ui.Style { bg: .Some(l.text.with_alpha(0.35)), corners: .Circle, border_w: 2.0, border: .Some(rgb(0xffffff)) })
@@ -145,24 +202,24 @@ fn pad(mut v: ui.View<Msg>, l: Look, s: State, touched: u64) {
 
 /// The part of the trackpad an edge listens to, at its true size.
 fn strip(mut v: ui.View<Msg>, l: Look, s: State, i: u64, touched: bool) {
-    let e = s.cfg.edges[i]
+    let e = s.cfg.edge(s.view, i)
     let upright = i < 2
     let thick = e.width * if upright { PAD_W } else { PAD_H }
-    let color = if !e.on { l.muted.with_alpha(0.25) } else if i == s.edge || touched { l.accent } else { l.accent.with_alpha(0.4) }
+    let color = if !e.on { l.muted.with_alpha(0.25) } else if (i == s.edge && s.corner is .None) || touched { l.accent } else { l.accent.with_alpha(0.4) }
     let st = v.style(ui.Style { bg: .Some(color), hover_bg: .Some(if e.on { l.accent } else { l.muted.with_alpha(0.4) }) })
     v.col_at("strip", i, ui.Box { h: .Fill, align: if i == 1 { .End } else { .Start }, justify: if i == 3 { .End } else { .Start } }) { mut v =>
         v.row("zone", ui.Box { w: if upright { fixed(thick) } else { .Fill }, h: if upright { .Fill } else { fixed(thick) }, style: st }) { mut v =>
             v.on_click(.Choose(.Edge, i))
             v.describe_label(EDGE_NAMES[i])
-            v.describe_radio(i == s.edge)
+            v.describe_radio(i == s.edge && s.corner is .None)
         }
     }
 }
 
 /// What the edge does, written just inside its strip. Clicking the words chooses the edge too.
 fn strip_name(mut v: ui.View<Msg>, l: Look, s: State, i: u64) {
-    let e = s.cfg.edges[i]
-    let on = i == s.edge
+    let e = s.cfg.edge(s.view, i)
+    let on = i == s.edge && s.corner is .None
     let words = ink(mut v, 12.5, if on { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, if e.on { l.text } else { l.muted })
     let st = v.style(ui.Style { hover_bg: .Some(l.hover), bg: .Some(ui.Color.clear()), radius: 7.0, corners: .Squircle, pad: ui.Insets.xy(6.0, 0.0) })
     let gap = 4.0 + e.width * if i < 2 { PAD_W } else { PAD_H }
@@ -182,8 +239,85 @@ fn strip_name(mut v: ui.View<Msg>, l: Look, s: State, i: u64) {
     }
 }
 
+const CORNER_NAMES: [str; 4] = ["Top left corner", "Top right corner", "Bottom left corner", "Bottom right corner"]
+
+/// A corner at its true size, showing what a double tap there opens, or a plus while it does nothing.
+fn corner_square(mut v: ui.View<Msg>, l: Look, s: State, i: u64) {
+    let it = s.cfg.corners[i].clone()
+    let empty = it.target.is_empty()
+    let on = s.corner == .Some(i)
+    let st = v.style(ui.Style {
+        bg: .Some(if on { l.accent } else { l.control }), hover_bg: .Some(if on { l.accent } else { l.hover }), radius: 12.0, corners: .Squircle
+        border_w: 2.0, border: .Some(if on { rgb(0xffffff) } else { l.line })
+    })
+    v.col_at("corner", i, ui.Box { h: .Fill, align: if i % 2 == 1 { .End } else { .Start }, justify: if i > 1 { .End } else { .Start } }) { mut v =>
+        v.row("square", ui.Box { w: fixed(CORNER_W * PAD_W), h: fixed(CORNER_H * PAD_H), align: .Center, justify: .Center, style: st }) { mut v =>
+            v.on_click(.PickCorner(i))
+            v.describe_label("${CORNER_NAMES[i]}: ${if empty { "Nothing" } else { it.name }}")
+            v.describe_radio(on)
+            if empty { symbol(mut v, "plus", "plus", 13.0, if on { rgb(0xffffff) } else { l.muted }) }
+            else if it.kind == .App { item_icon(mut v, l, it, 28.0) }
+            else { symbol(mut v, "icon", if it.kind == .Shortcut { "square.2.layers.3d" } else { system_symbol(it.target) }, 16.0, if on { rgb(0xffffff) } else { l.text }) }
+        }
+    }
+}
+
+fn corner_card(mut v: ui.View<Msg>, l: Look, s: State, i: u64) {
+    let it = s.cfg.corners[i].clone()
+    let empty = it.target.is_empty()
+    let title = ink(mut v, 15.0, ui.FACE_SEMIBOLD, l.text)
+    let how = ink(mut v, 12.5, ui.FACE_REGULAR, l.muted)
+    let label = ink(mut v, 13.0, ui.FACE_REGULAR, l.text)
+    let about = if empty { "Double-tapping here does nothing" } else if it.kind == .System { "Double-tap for ${it.name}" } else { "Double-tap to open ${it.name}" }
+    card(mut v, l, "corner_card") { mut v =>
+        v.row("head", ui.Box { h: fixed(42.0), align: .Center }) { mut v =>
+            v.text("title", CORNER_NAMES[i], title)
+            v.describe_heading()
+            v.space()
+            v.text("how", about, how)
+        }
+        line(mut v, l, "l0")
+        v.col("does", ui.Box { gap: 8.0, pad: ui.Insets.xy(0.0, 11.0) }) { mut v =>
+            v.text("label", "What a double tap does, in every app", label)
+            for r in 0..3u64 {
+                v.row_ix(r, ui.Box { gap: 8.0 }) { mut v =>
+                    for c in 0..3u64 {
+                        let n = r * 3 + c
+                        if n == 0 {
+                            tile(mut v, l, n, if it.kind == .App && !empty { it.name } else { "Open App…" }, "app.badge", it.kind == .App && !empty, .CornerApp)
+                        } else if n == 8 { tile(mut v, l, n, "Nothing", "nosign", empty, .CornerNone) } else {
+                            tile(mut v, l, n, SYSTEM[n - 1].name, SYSTEM[n - 1].symbol, it.kind == .System && it.target == SYSTEM[n - 1].key, .CornerSystem(n - 1))
+                        }
+                    }
+                }
+            }
+        }
+        row(mut v, l, "shortcut", if it.kind == .Shortcut { "Runs the shortcut “${it.name}”" } else { "Or run a shortcut" }, "Its exact name in the Shortcuts app.") { mut v =>
+            framed(mut v, l) { mut v => v.field("draft", "Shortcut name", s.draft, ui.FieldSpec { w: fixed(200.0), h: fixed(28.0) }) { move t => .Draft(move t) } }
+            button(mut v, l, "set", "Set", false, .CornerShortcut)
+        }
+    }
+}
+
+/// A named choice that fills a third of the card.
+fn tile(mut v: ui.View<Msg>, l: Look, i: u64, name: str, icon: str, on: bool, move msg: Msg) {
+    let fg = if on { rgb(0xffffff) } else { l.text }
+    let st = v.style(ui.Style {
+        bg: .Some(if on { l.accent } else { l.control }), hover_bg: .Some(if on { l.accent } else { l.hover }), radius: 10.0, corners: .Squircle
+        border_w: 1.0, border: .Some(if on { l.accent } else { l.line })
+    })
+    let words = ink(mut v, 12.5, ui.FACE_MEDIUM, fg)
+    v.row_ix(i, ui.Box { w: fixed((INNER_W - 16.0) / 3.0), h: fixed(36.0), align: .Center, justify: .Center, gap: 6.0, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label("Double tap: $name")
+        v.describe_radio(on)
+        symbol(mut v, "icon", icon, 13.0, fg)
+        v.text("name", short(name, 20), words)
+    }
+}
+
 fn edge_card(mut v: ui.View<Msg>, l: Look, s: State) {
-    let e = s.cfg.edges[s.edge]
+    let e = s.chosen()
     let title = ink(mut v, 15.0, ui.FACE_SEMIBOLD, l.text)
     let how = ink(mut v, 12.5, ui.FACE_REGULAR, l.muted)
     card(mut v, l, "edge") { mut v =>
@@ -271,7 +405,7 @@ fn item_row(mut v: ui.View<Msg>, l: Look, s: State, it: Item) {
         }
         item_icon(mut v, l, it, 30.0)
         if s.editing == .Some(id) {
-            v.field("name", "Name", it.name, ui.FieldSpec { w: fixed(220.0), h: fixed(28.0) }) { move t => .Rename(move t) }
+            framed(mut v, l) { mut v => v.field("name", "Name", it.name, ui.FieldSpec { w: fixed(220.0), h: fixed(28.0) }) { move t => .Rename(move t) } }
             button(mut v, l, "done", "Done", true, .DoneEdit)
         } else {
             v.button_styled("name", it.name, words, .Edit(id))
@@ -286,6 +420,7 @@ fn launcher_page(mut v: ui.View<Msg>, l: Look, s: State) {
     let sources: [str; 2] = ["My list", "Open apps"]
     let uses = 0u64
     for e in s.cfg.edges { if e.on && e.action == .Launcher { uses += 1 } }
+    for a in s.cfg.apps { for e in a.edges { if e.on && e.action == .Launcher { uses += 1 } } }
     heading(mut v, l, "Choose what the launcher opens", if uses > 0 { "It appears when you slide along an edge set to Launcher. Lift your finger to open the chosen item." } else { "No edge opens the launcher yet. Set one to Launcher on the Edges page." })
     card(mut v, l, "from") { mut v =>
         row(mut v, l, "source", "Show", if s.cfg.open_apps { "Whatever is open now, latest first." } else { "The list below, in this order." }) { mut v =>
@@ -305,14 +440,14 @@ fn launcher_page(mut v: ui.View<Msg>, l: Look, s: State) {
         }
         if s.add_more {
             card(mut v, l, "adds") { mut v =>
-                for r in 0..2u64 {
-                    v.row_ix(r, ui.Box { gap: 6.0, pad: ui.Insets { left: 0.0, top: if r == 0 { 11.0 } else { 6.0 }, right: 0.0, bottom: if r == 0 { 0.0 } else { 11.0 } } }) { mut v =>
+                for r in 0..3u64 {
+                    v.row_ix(r, ui.Box { gap: 6.0, pad: ui.Insets { left: 0.0, top: if r == 0 { 11.0 } else { 6.0 }, right: 0.0, bottom: if r == 2 { 11.0 } else { 0.0 } } }) { mut v =>
                         for i in r * 3..std.num.min(r * 3 + 3, SYSTEM.len()) { button(mut v, l, SYSTEM[i].key, SYSTEM[i].name, false, .AddSystem(i)) }
                     }
                 }
                 line(mut v, l, "l0")
                 row(mut v, l, "shortcut", "Shortcut", "Its exact name in the Shortcuts app.") { mut v =>
-                    v.field("draft", "Shortcut name", s.draft, ui.FieldSpec { w: fixed(200.0), h: fixed(28.0) }) { move t => .Draft(move t) }
+                    framed(mut v, l) { mut v => v.field("draft", "Shortcut name", s.draft, ui.FieldSpec { w: fixed(200.0), h: fixed(28.0) }) { move t => .Draft(move t) } }
                     button(mut v, l, "add", "Add", false, .AddShortcut)
                 }
             }

@@ -141,6 +141,12 @@ pub fn segments(mut v: ui.View<Msg>, l: Look, key: str, labels: [str], chosen: u
     }
 }
 
+/// A visible border for a text field, which has none of its own.
+pub fn framed(mut v: ui.View<Msg>, l: Look, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { bg: .Some(l.raised_track()), radius: 6.0, pad: ui.Insets.all(1.0) })
+    v.row("frame", ui.Box { w: .Hug, style: st }) { mut v => body(mut v) }
+}
+
 /// A quiet row that shows or hides what follows it.
 pub fn fold(mut v: ui.View<Msg>, l: Look, key: str, title: str, open: bool, move msg: Msg) {
     let words = ink(mut v, 13.0, ui.FACE_MEDIUM, l.muted)

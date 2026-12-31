@@ -4,6 +4,16 @@
 
 Open **Edges** and click a strip on the trackpad. Choose what it does, then its direction, speed and size. The strips are drawn to scale, so you can see exactly where a slide counts.
 
+## Set up a corner
+
+On **Edges**, click a corner of the trackpad and choose what a double tap does. Tap lightly, twice: pressing the trackpad in still counts as a normal click. Corners do the same thing in every app.
+
+If **Tap to click** is on in System Settings, a double tap also clicks whatever is under the pointer.
+
+## Give an app its own edges
+
+On **Edges**, press **Add App…** and choose it. It starts with a copy of your usual edges, and your changes apply only while that app is in front. **Remove Setup** goes back to the usual ones.
+
 ## Fixes
 
 | Problem | Try |

@@ -89,7 +89,7 @@ void eg_drain(void) {
 // ---- pointer hold and typing clock --------------------------------------------------------------
 
 #define OWN_EVENT 0x45444745  // marks events this app posts, so they never count as typing
-static _Atomic double g_last_key = -100, g_last_move = -100, g_last_frame = 0;
+static _Atomic double g_last_key = -100, g_last_move = -100, g_last_click = -100, g_last_frame = 0;
 static _Atomic bool g_hold = false;
 static CGPoint g_hold_at;
 static CFMachPortRef g_move_tap, g_key_tap;
@@ -131,7 +131,7 @@ static CGEventRef on_move(CGEventTapProxy p, CGEventType type, CGEventRef e, voi
     return atomic_load(&g_hold) ? NULL : e;
 }
 
-// Notes only WHEN a key or the pointer was used. Never which key.
+// Notes only WHEN a key, a button or the pointer was used. Never which key.
 static CGEventRef on_input(CGEventTapProxy p, CGEventType type, CGEventRef e, void *u) {
     (void)p; (void)u;
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
@@ -139,7 +139,8 @@ static CGEventRef on_input(CGEventTapProxy p, CGEventType type, CGEventRef e, vo
         return e;
     }
     if (CGEventGetIntegerValueField(e, kCGEventSourceUserData) == OWN_EVENT) return e;
-    atomic_store(type == kCGEventKeyDown ? &g_last_key : &g_last_move, now_s());
+    bool click = type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown;
+    atomic_store(type == kCGEventKeyDown ? &g_last_key : click ? &g_last_click : &g_last_move, now_s());
     return e;
 }
 
@@ -152,7 +153,8 @@ static void watchdog(CFRunLoopTimerRef t, void *u) {
 static void make_taps(void) {
     if (!g_key_tap) {
         g_key_tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionListenOnly,
-            CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventMouseMoved), on_input, NULL);
+            CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventMouseMoved) |
+            CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventRightMouseDown), on_input, NULL);
         if (g_key_tap) {
             CFRunLoopSourceRef s = CFMachPortCreateRunLoopSource(NULL, g_key_tap, 0);
             CFRunLoopAddSource(CFRunLoopGetCurrent(), s, kCFRunLoopCommonModes);
@@ -204,7 +206,23 @@ void eg_bands(float l, float r, float t, float b, uint32_t live) {
     atomic_store(&g_live, live != 0);
 }
 
+// Bit per corner in use: top left, top right, bottom left, bottom right.
+static _Atomic uint32_t g_corners;
+static _Atomic float g_corner_w, g_corner_h;
+
+void eg_corners(uint32_t mask, float w, float h) {
+    atomic_store(&g_corner_w, w); atomic_store(&g_corner_h, h);
+    atomic_store(&g_corners, mask);
+}
+
+static bool in_corner(float x, float y) {
+    float w = atomic_load(&g_corner_w), h = atomic_load(&g_corner_h);
+    if ((x > w && x < 1 - w) || (y > h && y < 1 - h)) return false;
+    return atomic_load(&g_corners) >> ((x > 0.5f ? 1 : 0) + (y < 0.5f ? 2 : 0)) & 1;
+}
+
 static bool in_band(float x, float y) {
+    if (in_corner(x, y)) return true;
     return x < atomic_load(&g_band[0]) || x > 1 - atomic_load(&g_band[1]) ||
            y > 1 - atomic_load(&g_band[2]) || y < atomic_load(&g_band[3]);
 }
@@ -228,6 +246,7 @@ static int on_frame(MTDeviceRef dev, MTTouch *touches, int n, double ts, int fra
     if (down == 0) {
         send = st.sending;
         st.down = st.sending = false;
+        e.move_ago = (float)(now - atomic_load(&g_last_click));  // on a lift: was the trackpad pressed?
     } else {
         if (!st.down || st.dev != dev) {
             st.down = true;

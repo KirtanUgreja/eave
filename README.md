@@ -30,6 +30,22 @@ Slide one finger along an edge to change the volume or brightness, skip through 
 
 Any edge can do any of these, or nothing. The middle of the trackpad works as it always has.
 
+## Four corners
+
+Double-tap a corner to open an app, run a shortcut, mute, play or pause, take a screenshot or lock the screen.
+
+<div align="center">
+<img src="docs/images/corners.png" width="620" alt="The top left corner set to open Chrome">
+</div>
+
+## Different edges for different apps
+
+Give an app its own four edges. They take over while it is in front, and every other app keeps your usual ones.
+
+<div align="center">
+<img src="docs/images/apps.png" width="620" alt="Safari with its own edges">
+</div>
+
 ## Launcher
 
 Slide to choose, lift to open. Fill it with apps, shortcuts and system actions, or let it switch between the apps you have open.

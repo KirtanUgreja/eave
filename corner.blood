@@ -1,0 +1,61 @@
+/// Spots a double tap in a corner of the trackpad. Pure, like `gesture.blood`.
+namespace edgeglide
+
+/// A corner's reach as a share of the trackpad: a square on its real proportions.
+pub const CORNER_W: f32 = 0.13
+pub const CORNER_H: f32 = 0.21
+const TAP_S: f64 = 0.25
+const GAP_S: f64 = 0.35
+const TAP_SLOP: f32 = 0.03
+
+/// Top left, top right, bottom left, bottom right.
+pub fn corner_at(x: f32, y: f32) -> Option<u64> {
+    if (x > CORNER_W && x < 1.0 - CORNER_W) || (y > CORNER_H && y < 1.0 - CORNER_H) { return .None }
+    .Some((if x > 0.5 { 1u64 } else { 0 }) + (if y < 0.5 { 2u64 } else { 0 }))
+}
+
+@derive(Copy) pub struct Tapper {
+    down: bool = false
+    good: bool = false
+    id: u32 = 0
+    corner: u64 = 9
+    x0: f32 = 0.0
+    y0: f32 = 0.0
+    t0: f64 = 0.0
+    /// The corner of the first tap, or 9, and when that tap ended.
+    first: u64 = 9
+    first_t: f64 = 0.0
+}
+
+/// Forgets a tap in progress, because the touch turned out to be something else.
+pub fn Tapper.spoil(mut g: Tapper) { g.good = false; g.first = 9 }
+
+/// Feeds one touch frame; returns the corner when its second tap lifts. `on` says which are in use.
+/// On a lift, `p.move_ago` is the time since the trackpad was last pressed in: a press is a click.
+pub fn double_tap(mut g: Tapper, on: [bool; 4], r: Rules, p: Touch) -> Option<u64> {
+    if p.fingers == 0 {
+        if !g.down { return .None }
+        g.down = false
+        let held = p.t - g.t0
+        if !g.good || held > TAP_S || p.move_ago.to_f64() <= held { g.first = 9; return .None }
+        if g.first == g.corner && g.t0 - g.first_t <= GAP_S { g.first = 9; return .Some(g.corner) }
+        g.first = g.corner
+        g.first_t = p.t
+        return .None
+    }
+    if p.fingers > 1 { g.down = true; g.good = false; return .None }
+    if !g.down || p.id != g.id {
+        let at = corner_at(p.x, p.y) ?? 9
+        let held = r.need_mods == 0 || (p.mods & r.need_mods) == r.need_mods
+        g.good = !g.down && at < 4 && on[std.num.min(at, 3)] && held && p.key_ago >= limits(r.guarding).key_s
+        g.down = true
+        g.id = p.id
+        g.corner = at
+        g.x0 = p.x
+        g.y0 = p.y
+        g.t0 = p.t
+        return .None
+    }
+    if std.f32.abs(p.x - g.x0) > TAP_SLOP || std.f32.abs(p.y - g.y0) > TAP_SLOP { g.good = false }
+    .None
+}

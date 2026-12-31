@@ -26,6 +26,7 @@ pub service Mac {
     fn hold(on: u32, x: f32, y: f32)
     fn pointer(mut x: f32, mut y: f32)
     fn bands(l: f32, r: f32, t: f32, b: f32, live: u32)
+    fn corners(mask: u32, w: f32, h: f32)
     fn devices() -> u32
     fn media_key(key: u32, fine: u32)
     fn key(code: u32, mods: u32)
@@ -60,6 +61,7 @@ pub extern service MacNative {
     fn hold(on: u32, x: f32, y: f32) = "eg_hold"
     fn pointer(mut x: f32, mut y: f32) = "eg_pointer"
     fn bands(l: f32, r: f32, t: f32, b: f32, live: u32) = "eg_bands"
+    fn corners(mask: u32, w: f32, h: f32) = "eg_corners"
     fn devices() -> u32 = "eg_devices"
     fn media_key(key: u32, fine: u32) = "eg_media_key"
     fn key(code: u32, mods: u32) = "eg_key"
@@ -92,6 +94,7 @@ pub layer Mac.Live: Mac needs { MacNative } {
     fn hold(on: u32, x: f32, y: f32) { MacNative.hold(on, x, y) }
     fn pointer(mut x: f32, mut y: f32) { MacNative.pointer(mut x, mut y) }
     fn bands(l: f32, r: f32, t: f32, b: f32, live: u32) { MacNative.bands(l, r, t, b, live) }
+    fn corners(mask: u32, w: f32, h: f32) { MacNative.corners(mask, w, h) }
     fn devices() -> u32 { MacNative.devices() }
     fn media_key(key: u32, fine: u32) { MacNative.media_key(key, fine) }
     fn key(code: u32, mods: u32) { MacNative.key(code, mods) }

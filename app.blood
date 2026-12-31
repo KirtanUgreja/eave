@@ -2,6 +2,7 @@
 namespace edgeglide
 
 pub const VERSION: str = "0.1.0"
+const OWN_ID: str = "local.edgeglide"
 
 @derive(Copy, Eq, Show) pub enum Page { Trackpad, Launcher, Settings }
 /// Parts of the window that stay folded until asked for.
@@ -32,6 +33,15 @@ pub const VERSION: str = "0.1.0"
     AddShortcut
     RemoveItem(u64)
     RemovePlayer(u64)
+    /// Edit the edges of the app with this id, or of all apps when empty.
+    View(str)
+    AddOwn
+    RemoveOwn
+    PickCorner(u64)
+    CornerApp
+    CornerSystem(u64)
+    CornerShortcut
+    CornerNone
     Shift(u64, bool)
     Edit(u64)
     Rename(str)
@@ -51,6 +61,12 @@ pub struct State {
     pub fd: i32 = -1
     pub page: Page = .Trackpad
     pub edge: u64 = 1
+    /// The corner being edited instead of an edge.
+    pub corner: Option<u64> = .None
+    pub taps: Tapper = Tapper {}
+    /// The app whose edges are being edited, and the one the current touch belongs to. Empty is all apps.
+    pub view: str = ""
+    pub now: str = ""
     pub main_open: bool = true
     /// Reset was pressed once and waits for a second press.
     pub sure: bool = false
@@ -80,8 +96,14 @@ const SKIP_STEP: f32 = 0.06
 pub fn State.watch(s: State) needs { Mac } {
     let w = [0.0f32, 0.0, 0.0, 0.0]
     for i in 0..4u64 {
+        // Wide enough for every app: `touch` then goes by the one in front.
         if s.cfg.enabled && s.cfg.edges[i].on { w[i] = s.cfg.edges[i].width }
+        for a in s.cfg.apps { if s.cfg.enabled && a.edges[i].on { w[i] = std.num.max(w[i], a.edges[i].width) } }
     }
+    let on = s.cfg.corners_on()
+    let mask = 0u32
+    for i in 0..4u32 { if on[i.to_u64()] { mask |= 1u32 << i } }
+    Mac.corners(mask, CORNER_W, CORNER_H)
     let live = s.main_open && s.page == .Trackpad
     Mac.bands(w[0], w[1], w[2], w[3], if live { 1 } else { 0 })
     Mac.menu_bar(if s.cfg.menu_icon { 1 } else { 0 }, if s.cfg.enabled { 1 } else { 0 })
@@ -108,13 +130,39 @@ fn State.drop_slide(mut s: State) needs { Mac } {
     Mac.hold(0, 0.0, 0.0)
 }
 
+/// The app a new touch is for. While this window is in front, that is the app being edited, so its
+/// edges can be tried out right there.
+fn State.in_front(s: State) -> str needs { Mac } {
+    if s.cfg.apps.is_empty() { return "" }
+    let buf = Vec.filled<u8>(512, 0)
+    let n = Mac.front_app(mut buf)
+    let id = reply(buf, n)
+    if id == OWN_ID { return s.view.clone() }
+    if s.cfg.app_ix(id) is .Some(_) { id } else { "" }
+}
+
+/// The edge being edited.
+pub fn State.chosen(s: State) -> EdgeCfg { s.cfg.edge(s.view, s.edge) }
+
+fn State.put(mut s: State, e: EdgeCfg) {
+    let i = s.edge
+    if s.cfg.app_ix(s.view) is .Some(at) { s.cfg.apps[at].edges[i] = e } else { s.cfg.edges[i] = e }
+}
+
 fn State.touch(mut s: State, e: Event) needs { Mac } {
     s.finger = if e.fingers == 1 { .Some((e.x, e.y)) } else { .None }
     let fresh = s.seen.phase is .Idle
     let p = Touch {
         fingers: e.fingers, id: e.touch, x: e.x, y: e.y, t: e.t, mods: e.mods, key_ago: e.key_ago, move_ago: e.move_ago
     }
-    let did = feed(mut s.seen, s.cfg.rules(), p)
+    if fresh && e.fingers > 0 { s.now = s.in_front() }
+    let rules = s.cfg.rules(s.now)
+    let did = feed(mut s.seen, rules, p)
+    if s.seen.phase is .Sliding(_) { s.taps.spoil() }
+    if double_tap(mut s.taps, s.cfg.corners_on(), rules, p) is .Some(at) {
+        if s.cfg.haptics { Mac.haptic() }
+        launch(s.cfg.corners[at])
+    }
     if fresh && s.seen.phase is .Watching {
         let x: f32 = 0.0
         let y: f32 = 0.0
@@ -126,9 +174,9 @@ fn State.touch(mut s: State, e: Event) needs { Mac } {
         .Began { edge, forward } => {
             s.stepper = Stepper {}
             if s.cfg.keep_pointer { Mac.hold(1, s.pointer.x, s.pointer.y) }
-            if s.cfg.edges[edge_ix(edge)].action == .Launcher { s.open_hud(edge, forward) }
+            if s.cfg.edge(s.now, edge_ix(edge)).action == .Launcher { s.open_hud(edge, forward) }
         }
-        .Slid { edge, by } => s.slid(s.cfg.edges[edge_ix(edge)], by)
+        .Slid { edge, by } => s.slid(s.cfg.edge(s.now, edge_ix(edge)), by)
         .Ended(_) => {
             Mac.hold(0, 0.0, 0.0)
             if s.hud.at < s.hud.items.len() { launch(s.hud.items[s.hud.at]) }
@@ -166,6 +214,8 @@ fn press(n: i64, up: u32, down: u32) needs { Mac } {
 }
 
 fn State.in_player(s: State) -> bool needs { Mac } {
+    // Setting an app up to skip is reason enough.
+    if !s.now.is_empty() { return true }
     let buf = Vec.filled<u8>(512, 0)
     let n = Mac.front_app(mut buf)
     let id = reply(buf, n)
@@ -208,7 +258,7 @@ fn State.open_hud(mut s: State, edge: Edge, forward: bool) needs { Mac } {
     let top = match s.cfg.position { 0 => y + h - size.h - 40.0, 1 => y + (h - size.h) * 0.5, _ => y + 40.0 }
     s.hud_at = ui.app.Point { x: std.f32.round(x + (w - size.w) * 0.5), y: std.f32.round(top) }
     // Start at the end the finger is moving away from, so the whole row is ahead of it.
-    let right = forward != s.cfg.edges[edge_ix(edge)].reversed
+    let right = forward != s.cfg.edge(s.now, edge_ix(edge)).reversed
     let at = if right { 0 } else { items.len() - 1 }
     s.hud = Hud { items: move items, at }
 }
@@ -227,6 +277,8 @@ fn launch(it: Item) needs { Mac } {
             "screenshot" => { let _ = Mac.open(std.bytes.of_str("/System/Applications/Utilities/Screenshot.app")) }
             "mission" => { let _ = Mac.open(std.bytes.of_str("/System/Applications/Mission Control.app")) }
             "control" => Mac.key(8, 16)
+            "mute" => Mac.media_key(7, 0)
+            "play" => Mac.media_key(16, 0)
             "desktop" => Mac.key(103, 16)
             "lock" => Mac.key(12, 10)
             _ => {}
@@ -237,6 +289,23 @@ fn launch(it: Item) needs { Mac } {
 fn State.add_item(mut s: State, kind: Kind, name: str, target: str) {
     s.cfg.items.push(Item { id: s.cfg.next_id, kind, name: name.clone(), target: target.clone() })
     s.cfg.next_id += 1
+}
+
+/// Marks an app picked for a corner; the corner's place is added to it.
+const CORNER_TAG: u32 = 10
+
+fn State.set_corner(mut s: State, i: u64, kind: Kind, name: str, target: str) {
+    if i < 4 { s.cfg.corners[i] = Item { id: i, kind, name: name.clone(), target: target.clone() } }
+}
+
+/// Gives an app its own edges, starting as a copy of everyone else's.
+fn State.add_own(mut s: State, id: str, name: str, path: str) needs { Mac } {
+    if id.is_empty() || id == OWN_ID { return }
+    if s.cfg.app_ix(id) is .None {
+        s.cfg.apps.push(AppEdges { id: id.clone(), name: name.clone(), path: path.clone(), edges: s.cfg.edges.clone() })
+    }
+    s.view = id.clone()
+    Mac.fit(win_height(s))
 }
 
 fn State.wake(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
@@ -254,7 +323,7 @@ fn State.wake(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
                 let buf = Vec.filled<u8>(4096, 0)
                 let part = reply(buf, Mac.picked(mut buf)).split("\t")
                 if part.len() == 3 {
-                    if e.touch == 0 { s.add_item(.App, part[1], part[0]) } else if !part[2].is_empty() {
+                    if e.touch == 0 { s.add_item(.App, part[1], part[0]) } else if e.touch == 2 { s.add_own(part[2], part[1], part[0]) } else if e.touch >= CORNER_TAG { s.set_corner(e.touch.to_u64() - CORNER_TAG.to_u64(), .App, part[1], part[0]) } else if !part[2].is_empty() {
                         s.cfg.players.push(Player { id: part[2].clone(), name: part[1].clone() })
                     }
                     s.changed(mut cmds)
@@ -290,12 +359,14 @@ fn State.flip(mut s: State, f: Flag) needs { Mac } {
 
 fn State.choose(mut s: State, p: Pick, i: u64) {
     match p {
-        .Edge => s.edge = i
+        .Edge => { s.edge = i; s.corner = .None }
         .Action => {
-            s.cfg.edges[s.edge].on = i != OFF
-            if i != OFF { s.cfg.edges[s.edge].action = match i { 0 => .Volume, 1 => .Brightness, 2 => .Video, _ => .Launcher } }
+            let e = s.chosen()
+            e.on = i != OFF
+            if e.on { e.action = match i { 0 => .Volume, 1 => .Brightness, 2 => .Video, _ => .Launcher } }
+            s.put(e)
         }
-        .Direction => s.cfg.edges[s.edge].reversed = i == 1
+        .Direction => { let e = s.chosen(); e.reversed = i == 1; s.put(e) }
         .Guarding => s.cfg.guarding = match i { 0 => .Off, 1 => .Balanced, _ => .Strict }
         .NeedKey => s.cfg.need_key = i
         .Source => s.cfg.open_apps = i == 1
@@ -314,7 +385,7 @@ pub fn State.support(s: State) -> str {
         let on = if e.on { "on" } else { "off" }
         kinds.push("  ${std.text.show(e.action)} ($on) width ${(e.width * 100.0).to_u64()}% threshold ${(e.threshold * 100.0).to_u64()}%\n")
     }
-    "Edgeglide $VERSION\nTrackpads: ${s.devices}\nPermission bits: ${s.allowed}\nGuard: ${std.text.show(s.cfg.guarding)}\nEdges (left, right, top, bottom):\n$kinds"
+    "Edgeglide $VERSION\nTrackpads: ${s.devices}\nPermission bits: ${s.allowed}\nApps with their own edges: ${s.cfg.apps.len()}\nGuard: ${std.text.show(s.cfg.guarding)}\nEdges (left, right, top, bottom):\n$kinds"
 }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Fs } {
@@ -337,12 +408,14 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
         .Flip(f) => { s.flip(f); if f != .Login { s.changed(mut cmds) } }
         .Choose(p, i) => { s.choose(p, i); if p != .Edge { s.changed(mut cmds) } }
         .Turn(d, x) => {
+            let e = s.chosen()
             match d {
-                .Sens => s.cfg.edges[s.edge].sens = x
-                .Width => s.cfg.edges[s.edge].width = x
-                .Threshold => s.cfg.edges[s.edge].threshold = x
+                .Sens => e.sens = x
+                .Width => e.width = x
+                .Threshold => e.threshold = x
                 .Spacing => s.cfg.spacing = x
             }
+            s.put(e)
             s.changed(mut cmds)
         }
         .CloseMain => { s.main_open = false; s.finger = .None; s.watch() }
@@ -353,6 +426,25 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
         }
         .AddApp => Mac.pick_app(0)
         .AddPlayer => Mac.pick_app(1)
+        .View(id) => s.view = id
+        .AddOwn => Mac.pick_app(2)
+        .PickCorner(i) => { s.corner = .Some(i); s.draft = "" }
+        .CornerApp => if s.corner is .Some(i) { Mac.pick_app(CORNER_TAG + i.to_u32()) }
+        .CornerSystem(n) => if s.corner is .Some(i) { s.set_corner(i, .System, SYSTEM[n].name, SYSTEM[n].key); s.changed(mut cmds) }
+        .CornerShortcut => if s.corner is .Some(i) {
+            let name = s.draft.trim().clone()
+            if !name.is_empty() { s.set_corner(i, .Shortcut, name, name); s.draft = ""; s.changed(mut cmds) }
+        }
+        .CornerNone => if s.corner is .Some(i) { s.set_corner(i, .App, "", ""); s.changed(mut cmds) }
+        .RemoveOwn => {
+            let kept: Vec<AppEdges> = []
+            for a in s.cfg.apps { if a.id != s.view { kept.push(a.clone()) } }
+            s.cfg.apps = move kept
+            s.view = ""
+            s.now = ""
+            Mac.fit(win_height(s))
+            s.changed(mut cmds)
+        }
         .AddSystem(i) => { s.add_item(.System, SYSTEM[i].name, SYSTEM[i].key); s.changed(mut cmds) }
         .Draft(t) => s.draft = t
         .AddShortcut => {
@@ -385,7 +477,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
         }
         .DoneEdit => s.editing = .None
         .RestoreItems => { s.cfg.items = default_items(); s.editing = .None; s.changed(mut cmds) }
-        .ResetAll => if s.sure { s.sure = false; s.cfg = Settings.fresh(); s.changed(mut cmds) } else { s.sure = true }
+        .ResetAll => if s.sure { s.sure = false; s.cfg = Settings.fresh(); s.view = ""; s.now = ""; s.changed(mut cmds) } else { s.sure = true }
         .Allow(which) => Mac.ask(which)
         .CopySupport => { Mac.copy(std.bytes.of_str(s.support())); s.note = "Copied." }
     }

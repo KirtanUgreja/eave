@@ -17,10 +17,16 @@ namespace edgeglide
 @derive(Eq, std.Json) pub struct Item { pub id: u64, pub kind: Kind, pub name: str, pub target: str }
 @derive(Eq, std.Json) pub struct Player { pub id: str, pub name: str }
 
+/// One app's own edges, used while it is in front. `id` is its bundle identifier.
+@derive(Eq, std.Json) pub struct AppEdges { pub id: str, pub name: str, pub path: str, pub edges: Vec<EdgeCfg> }
+
 @derive(Eq, std.Json) pub struct Settings {
     pub enabled: bool
     /// Left, right, top, bottom: see `edge_ix`.
     pub edges: Vec<EdgeCfg>
+    pub apps: Vec<AppEdges> = []
+    /// What a double tap opens in each corner, in the order of `corner_at`. No target means nothing.
+    pub corners: Vec<Item> = []
     pub guarding: Guard
     /// Index into `KEYS`.
     pub need_key: u64
@@ -46,7 +52,9 @@ namespace edgeglide
 
 pub struct SystemAction { pub key: str, pub name: str, pub symbol: str }
 
-pub const SYSTEM: [SystemAction; 5] = [
+pub const SYSTEM: [SystemAction; 7] = [
+    SystemAction { key: "mute", name: "Mute", symbol: "speaker.slash.fill" },
+    SystemAction { key: "play", name: "Play or Pause", symbol: "playpause.fill" },
     SystemAction { key: "screenshot", name: "Screenshot", symbol: "camera.viewfinder" },
     SystemAction { key: "mission", name: "Mission Control", symbol: "rectangle.3.group" },
     SystemAction { key: "control", name: "Control Center", symbol: "switch.2" },
@@ -76,6 +84,8 @@ pub fn default_items() -> Vec<Item> {
     ]
 }
 
+fn no_corners() -> Vec<Item> { [item(0, .App, "", ""), item(1, .App, "", ""), item(2, .App, "", ""), item(3, .App, "", "")] }
+
 fn player(id: str, name: str) -> Player { Player { id: id.clone(), name: name.clone() } }
 
 pub fn Settings.fresh() -> Settings {
@@ -88,6 +98,8 @@ pub fn Settings.fresh() -> Settings {
             EdgeCfg { action: .Launcher, width: 0.12, ..side },
             EdgeCfg { action: .Video, width: 0.12, ..side },
         ]
+        apps: []
+        corners: no_corners()
         guarding: .Balanced
         need_key: 0
         keep_pointer: true
@@ -124,16 +136,40 @@ fn within(x: f32, lo: f32, hi: f32) -> f32 {
     if !(x >= lo) { lo } else if x > hi { hi } else { x }
 }
 
-/// Brings a hand-edited or older file back into the ranges the app relies on.
-pub fn Settings.repair(mut s: Settings) {
-    if s.edges.len() != 4 { s.edges = Settings.fresh().edges }
+fn repair_edges(mut edges: Vec<EdgeCfg>) {
+    if edges.len() != 4 { edges = Settings.fresh().edges }
     for i in 0..4u64 {
-        let e = s.edges[i]
+        let e = edges[i]
         e.sens = within(e.sens, 0.25, 3.0)
         e.width = within(e.width, 0.04, 0.2)
         e.threshold = within(e.threshold, 0.01, 0.15)
-        s.edges[i] = e
+        edges[i] = e
     }
+}
+
+/// Which corners do something now.
+pub fn Settings.corners_on(s: Settings) -> [bool; 4] {
+    let on = [false, false, false, false]
+    for i in 0..4u64 { on[i] = s.enabled && !s.corners[i].target.is_empty() }
+    on
+}
+
+/// Where an app's own setup is, if it has one.
+pub fn Settings.app_ix(s: Settings, id: str) -> Option<u64> {
+    for i in 0..s.apps.len() { if s.apps[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// An app's own edge, or the one every other app uses.
+pub fn Settings.edge(s: Settings, id: str, i: u64) -> EdgeCfg {
+    if s.app_ix(id) is .Some(at) { s.apps[at].edges[i] } else { s.edges[i] }
+}
+
+/// Brings a hand-edited or older file back into the ranges the app relies on.
+pub fn Settings.repair(mut s: Settings) {
+    repair_edges(mut s.edges)
+    if s.corners.len() != 4 { s.corners = no_corners() }
+    for i in 0..s.apps.len() { repair_edges(mut s.apps[i].edges) }
     s.spacing = within(s.spacing, 0.04, 0.16)
     if s.need_key > 5 { s.need_key = 0 }
     if s.theme > 2 { s.theme = 0 }
@@ -147,10 +183,10 @@ pub fn Settings.repair(mut s: Settings) {
     s.next_id = s.items.len() + 1
 }
 
-pub fn Settings.rules(s: Settings) -> Rules {
+pub fn Settings.rules(s: Settings, id: str) -> Rules {
     let rims = [Rim {}, Rim {}, Rim {}, Rim {}]
     for i in 0..4u64 {
-        let e = s.edges[i]
+        let e = s.edge(id, i)
         rims[i] = Rim {
             on: s.enabled && e.on, width: e.width, threshold: e.threshold
             hold: s.by_hold && e.action == .Launcher

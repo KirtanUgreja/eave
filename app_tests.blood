@@ -43,6 +43,7 @@ layer FakeMac: Mac, FakeDesk {
     fn hold(on: u32, x: f32, y: f32) { note(cell, "hold $on") }
     fn pointer(mut x: f32, mut y: f32) { x = 10.0; y = 20.0 }
     fn bands(l: f32, r: f32, t: f32, b: f32, live: u32) {}
+    fn corners(mask: u32, w: f32, h: f32) { note(cell, "corners $mask") }
     fn devices() -> u32 { 1 }
     fn media_key(key: u32, fine: u32) { note(cell, "media $key") }
     fn key(code: u32, mods: u32) { note(cell, "key $code $mods") }
@@ -252,6 +253,132 @@ test "touching an edge lights up its own strip" {
     assert s.touched() == 3
     s.finger = .Some((0.5, 0.5))
     assert s.touched() == 9
+}
+
+/// A state where Maps has its own edges and is being edited.
+fn with_maps() -> State needs { Mac, FakeDesk, std.sys.Fs } {
+    let s = blank()
+    let cmds = ui.Cmds.new<Msg>()
+    FakeDesk.send(Event { kind: EV_PICKED, touch: 2 })
+    update(mut s, .Wake, mut cmds)
+    s
+}
+
+test "an app's own edges apply only while it is in front" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = with_maps()
+        let cmds = ui.Cmds.new<Msg>()
+        assert s.view == "com.apple.Maps" && s.cfg.apps.len() == 1
+        update(mut s, .Choose(.Edge, 1), mut cmds)
+        update(mut s, .Choose(.Action, 1), mut cmds)
+        assert s.cfg.edges[1].action == .Volume
+        FakeDesk.set_front("com.apple.Maps")
+        drag(mut s, 0.97, 0.1, 0.97, 0.9)
+        lift(mut s)
+        assert count(FakeDesk.log(), "media 2") > 20 && count(FakeDesk.log(), "media 0") == 0
+        FakeDesk.set_front("com.example.editor")
+        drag(mut s, 0.97, 0.1, 0.97, 0.9)
+        lift(mut s)
+        assert count(FakeDesk.log(), "media 0") > 20
+    }
+}
+
+test "switching apps in the middle of a slide does not change what it does" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = with_maps()
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .Choose(.Edge, 1), mut cmds)
+        update(mut s, .Choose(.Action, 1), mut cmds)
+        FakeDesk.set_front("com.example.editor")
+        drag(mut s, 0.97, 0.1, 0.97, 0.5)
+        FakeDesk.set_front("com.apple.Maps")
+        drag(mut s, 0.97, 0.5, 0.97, 0.9)
+        assert count(FakeDesk.log(), "media 2") == 0
+    }
+}
+
+test "an app set up to skip gets arrow keys without being a listed player" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = with_maps()
+        FakeDesk.set_front("com.apple.Maps")
+        drag(mut s, 0.1, 0.04, 0.9, 0.04)
+        assert count(FakeDesk.log(), "key 124 0") > 4
+    }
+}
+
+test "adding an app twice keeps one setup, and removing it goes back to all apps" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = with_maps()
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .Turn(.Width, 0.2), mut cmds)
+        update(mut s, .View(""), mut cmds)
+        FakeDesk.send(Event { kind: EV_PICKED, touch: 2 })
+        update(mut s, .Wake, mut cmds)
+        assert s.cfg.apps.len() == 1 && s.chosen().width == 0.2
+        update(mut s, .RemoveOwn, mut cmds)
+        assert s.cfg.apps.is_empty() && s.view.is_empty() && s.chosen().width == 0.09
+    }
+}
+
+test "long app names are cut" {
+    assert short("Safari", 13) == "Safari"
+    assert short("Visual Studio Code", 13) == "Visual Studio…"
+}
+
+fn tap_twice(mut s: State, x: f32, y: f32) needs { Mac, FakeDesk, std.sys.Fs } {
+    let cmds = ui.Cmds.new<Msg>()
+    for i in 0..2u64 {
+        let t = 5.0 + i.to_f64() * 0.2
+        FakeDesk.send(Event { kind: EV_FRAME, fingers: 1, touch: 7, x, y, key_ago: 9.0, move_ago: 9.0, t })
+        FakeDesk.send(Event { kind: EV_FRAME, move_ago: 9.0, t: t + 0.08 })
+    }
+    update(mut s, .Wake, mut cmds)
+}
+
+test "a double tap opens the app picked for that corner, and an empty corner does nothing" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .PickCorner(1), mut cmds)
+        FakeDesk.send(Event { kind: EV_PICKED, touch: CORNER_TAG + 1 })
+        update(mut s, .Wake, mut cmds)
+        assert s.cfg.corners[1].name == "Maps" && count(FakeDesk.log(), "corners 2") > 0
+        tap_twice(mut s, 0.95, 0.95)
+        assert count(FakeDesk.log(), "open /Applications/Maps.app") == 1
+        tap_twice(mut s, 0.05, 0.95)
+        assert count(FakeDesk.log(), "open /Applications/Maps.app") == 1
+        update(mut s, .CornerNone, mut cmds)
+        tap_twice(mut s, 0.95, 0.95)
+        assert count(FakeDesk.log(), "open /Applications/Maps.app") == 1
+    }
+}
+
+test "corners can mute, are saved, and stop while paused" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .PickCorner(2), mut cmds)
+        update(mut s, .CornerSystem(0), mut cmds)
+        update(mut s, .Save, mut cmds)
+        assert load("cfg").corners[2].target == "mute"
+        tap_twice(mut s, 0.05, 0.05)
+        assert count(FakeDesk.log(), "media 7") == 1
+        update(mut s, .Flip(.Enabled), mut cmds)
+        tap_twice(mut s, 0.05, 0.05)
+        assert count(FakeDesk.log(), "media 7") == 1
+    }
+}
+
+test "a slide that starts in a corner still slides and is not a tap" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .PickCorner(3), mut cmds)
+        update(mut s, .CornerSystem(0), mut cmds)
+        drag(mut s, 0.97, 0.05, 0.97, 0.9)
+        lift(mut s)
+        assert count(FakeDesk.log(), "media 0") > 20 && count(FakeDesk.log(), "media 7") == 0
+    }
 }
 
 test "every screen renders" {
