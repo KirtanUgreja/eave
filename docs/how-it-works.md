@@ -15,7 +15,7 @@ flowchart LR
 | `screens.blood`, `launcher.blood`, `widgets.blood` | The interface |
 | `sys.blood`, `native/edge_mac.m` | The macOS side: touches, keys, menu bar |
 
-Touches in the middle of the trackpad never wake the app, unless the Trackpad screen is open to show your finger.
+Touches in the middle of the trackpad never wake the app, unless the Edges page is open, which shows your finger.
 
 ## Work on it
 
@@ -24,6 +24,13 @@ blood check
 blood test
 EG_SHOTS=/some/folder blood test    # also saves every screen as a PNG
 ```
+
+## The interface
+
+- Every control has its name in words. Icons only support them.
+- The trackpad is drawn to scale. Its strips are exactly where a slide counts.
+- Liquid Glass is for the window and its top bar. Text sits on nearly solid cards.
+- The icon is `icon/AppIcon.icon`, made for Icon Composer. After changing it, run `icon/build.sh`.
 
 ## Good to know
 

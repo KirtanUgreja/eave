@@ -40,6 +40,7 @@ pub service Mac {
     fn run_shortcut(name: [u8]) -> u32
     fn menu_bar(shown: u32, active: u32)
     fn front()
+    fn fit(height: f32)
     fn allowed() -> u32
     fn ask(which: u32)
     fn login() -> u32
@@ -52,6 +53,7 @@ pub service Mac {
 
 /// The C entry points themselves.
 pub extern service MacNative {
+    fn clear() = "eg_clear"
     fn start() -> i32 = "eg_start"
     fn next(mut e: Event) -> u32 = "eg_next"
     fn drain() = "eg_drain"
@@ -72,6 +74,7 @@ pub extern service MacNative {
     fn run_shortcut(name: [u8]) -> u32 = "eg_run_shortcut"
     fn menu_bar(shown: u32, active: u32) = "eg_menu_bar"
     fn front() = "eg_front"
+    fn fit(height: f32) = "eg_fit"
     fn allowed() -> u32 = "eg_allowed"
     fn ask(which: u32) = "eg_ask"
     fn login() -> u32 = "eg_login"
@@ -103,6 +106,7 @@ pub layer Mac.Live: Mac needs { MacNative } {
     fn run_shortcut(name: [u8]) -> u32 { MacNative.run_shortcut(name) }
     fn menu_bar(shown: u32, active: u32) { MacNative.menu_bar(shown, active) }
     fn front() { MacNative.front() }
+    fn fit(height: f32) { MacNative.fit(height) }
     fn allowed() -> u32 { MacNative.allowed() }
     fn ask(which: u32) { MacNative.ask(which) }
     fn login() -> u32 { MacNative.login() }

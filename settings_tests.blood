@@ -29,7 +29,7 @@ test "repair clamps out-of-range values" {
     s.accent = 99
     s.items[1].id = 1
     s.repair()
-    assert s.edges[0].width == 0.2 && s.edges[0].sens == 0.25 && s.accent == 6
+    assert s.edges[0].width == 0.2 && s.edges[0].sens == 0.25 && s.accent == 0
     assert s.items[0].id != s.items[1].id
     let short = Settings.fresh()
     short.edges.clear()

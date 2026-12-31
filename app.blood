@@ -5,11 +5,11 @@ pub const VERSION: str = "0.1.0"
 
 @derive(Copy, Eq, Show) pub enum Page { Trackpad, Launcher, Settings }
 /// Parts of the window that stay folded until asked for.
-@derive(Copy, Eq, Show) pub enum Fold { Tune, AddMore, Players }
+@derive(Copy, Eq, Show) pub enum Fold { AddMore, Players }
 @derive(Copy, Eq, Show) pub enum Win { Main, Hud }
 
 /// Yes-or-no settings.
-@derive(Copy, Eq, Show) pub enum Flag { Enabled, EdgeOn, KeepPointer, Haptics, ShowName, MenuIcon, AtStart, Login }
+@derive(Copy, Eq, Show) pub enum Flag { Enabled, KeepPointer, Haptics, ShowName, MenuIcon, AtStart, Login }
 /// Settings chosen from a short list.
 @derive(Copy, Eq, Show) pub enum Pick { Edge, Action, Direction, Guarding, NeedKey, Source, Opens, Theme, Accent, Position, Size }
 @derive(Copy, Eq, Show) pub enum Dial { Sens, Width, Threshold, Spacing }
@@ -52,7 +52,6 @@ pub struct State {
     pub page: Page = .Trackpad
     pub edge: u64 = 1
     pub main_open: bool = true
-    pub tune: bool = false
     /// Reset was pressed once and waits for a second press.
     pub sure: bool = false
     pub add_more: bool = false
@@ -276,7 +275,6 @@ pub fn State.show_main(mut s: State) needs { Mac } {
 fn State.flip(mut s: State, f: Flag) needs { Mac } {
     match f {
         .Enabled => { s.cfg.enabled = !s.cfg.enabled; s.drop_slide() }
-        .EdgeOn => s.cfg.edges[s.edge].on = !s.cfg.edges[s.edge].on
         .KeepPointer => s.cfg.keep_pointer = !s.cfg.keep_pointer
         .Haptics => s.cfg.haptics = !s.cfg.haptics
         .ShowName => s.cfg.show_name = !s.cfg.show_name
@@ -293,7 +291,10 @@ fn State.flip(mut s: State, f: Flag) needs { Mac } {
 fn State.choose(mut s: State, p: Pick, i: u64) {
     match p {
         .Edge => s.edge = i
-        .Action => s.cfg.edges[s.edge].action = match i { 0 => .Volume, 1 => .Brightness, 2 => .Video, _ => .Launcher }
+        .Action => {
+            s.cfg.edges[s.edge].on = i != OFF
+            if i != OFF { s.cfg.edges[s.edge].action = match i { 0 => .Volume, 1 => .Brightness, 2 => .Video, _ => .Launcher } }
+        }
         .Direction => s.cfg.edges[s.edge].reversed = i == 1
         .Guarding => s.cfg.guarding = match i { 0 => .Off, 1 => .Balanced, _ => .Strict }
         .NeedKey => s.cfg.need_key = i
@@ -326,11 +327,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
         .Poll => {
             let was = s.allowed
             s.refresh()
-            if was != s.allowed { s.watch() }
+            if was != s.allowed { s.watch(); Mac.fit(win_height(s)) }
         }
-        .Go(p) => { s.page = p; s.sure = false; s.editing = .None; s.finger = .None; s.refresh(); s.watch() }
+        .Go(p) => { s.page = p; s.sure = false; s.editing = .None; s.finger = .None; s.refresh(); s.watch(); Mac.fit(win_height(s)) }
         .Unfold(f) => match f {
-            .Tune => s.tune = !s.tune
             .AddMore => s.add_more = !s.add_more
             .Players => s.show_players = !s.show_players
         }

@@ -529,11 +529,21 @@ void eg_menu_bar(uint32_t shown, uint32_t active) {
     static NSImage *im;
     if (!im) im = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO drawingHandler:^BOOL(NSRect r) {
         (void)r;
-        // The app icon's mark: four edges and a finger on the right one.
-        [NSColor.blackColor setFill];
-        const NSRect bars[4] = {{{1, 5.5}, {2, 7}}, {{4.5, 14}, {8, 2}}, {{4.5, 2}, {8, 2}}, {{14, 3}, {2, 12}}};
-        for (int i = 0; i < 4; i++) [[NSBezierPath bezierPathWithRoundedRect:bars[i] xRadius:1 yRadius:1] fill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(12, 5, 6, 6)] fill];
+        // The app icon's mark: an "e" drawn round a trackpad, with a fingertip at its end.
+        const CGFloat x0 = 3, x1 = 14.6, y0 = 3.4, y1 = 14.6, k = 4.6;
+        NSBezierPath *e = [NSBezierPath bezierPath];
+        [e moveToPoint:NSMakePoint(x0, 9)];
+        [e lineToPoint:NSMakePoint(x1, 9)];
+        [e appendBezierPathWithArcFromPoint:NSMakePoint(x1, y1) toPoint:NSMakePoint(x0, y1) radius:k];
+        [e appendBezierPathWithArcFromPoint:NSMakePoint(x0, y1) toPoint:NSMakePoint(x0, y0) radius:k];
+        [e appendBezierPathWithArcFromPoint:NSMakePoint(x0, y0) toPoint:NSMakePoint(x1, y0) radius:k];
+        [e lineToPoint:NSMakePoint(9.4, y0)];
+        e.lineWidth = 2.3;
+        e.lineCapStyle = NSLineCapStyleRound;
+        e.lineJoinStyle = NSLineJoinStyleRound;
+        [NSColor.blackColor set];
+        [e stroke];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(12, y0 - 1.7, 3.4, 3.4)] fill];
         return YES;
     }];
     im.accessibilityDescription = @"Edgeglide";
@@ -541,6 +551,32 @@ void eg_menu_bar(uint32_t shown, uint32_t active) {
     g_item.button.image = im;
     g_item.button.appearsDisabled = !active;
     [g_item.menu itemWithTag:2].state = active ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+static NSWindow *settings_window(void) {
+    for (NSWindow *w in NSApp.windows) if ((w.styleMask & NSWindowStyleMaskTitled) && [w.title isEqualToString:@"Edgeglide"]) return w;
+    return nil;
+}
+
+// Gives the settings window the height its page needs, keeping its top where it is and all of it on screen.
+void eg_fit(float height) {
+    NSWindow *w = settings_window();
+    if (!w || (w.styleMask & NSWindowStyleMaskFullScreen)) return;
+    NSRect f = w.frame, v = (w.screen ?: NSScreen.mainScreen).visibleFrame;
+    CGFloat h = MIN((CGFloat)height, v.size.height), y = MAX(NSMaxY(f) - h, v.origin.y);
+    if (fabs(h - f.size.height) < 1) return;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
+        c.duration = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 0 : 0.18;
+        [w.animator setFrame:NSMakeRect(f.origin.x, y, f.size.width, h) display:YES];
+    } completionHandler:nil];
+}
+
+// Lets the desktop show through a titled window, so the glass behind its content has something to bend.
+void eg_clear(void) {
+    NSWindow *w = settings_window();
+    w.opaque = NO;
+    w.backgroundColor = NSColor.clearColor;
+    [w invalidateShadow];
 }
 
 void eg_front(void) { [NSApp activateIgnoringOtherApps:YES]; }

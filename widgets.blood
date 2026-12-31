@@ -1,13 +1,15 @@
 /// Colours and the small set of controls the screens share. All take the user's accent.
 namespace edgeglide
 
+/// Glass is kept to the window's backdrop and its top bar. What you read sits on nearly solid cards.
 @derive(Copy) pub struct Look {
     pub dark: bool
-    pub bg: ui.Color
-    pub side: ui.Color
     pub card: ui.Color
     pub line: ui.Color
+    /// Something to press, and the chosen part of it.
     pub control: ui.Color
+    pub hover: ui.Color
+    pub raised: ui.Color
     pub text: ui.Color
     pub muted: ui.Color
     pub accent: ui.Color
@@ -15,22 +17,31 @@ namespace edgeglide
 
 fn rgb(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
 
-/// Teal, green, indigo, amber, rose, graphite.
-pub const ACCENTS: [u32; 6] = [0x1f8a83, 0x2f8757, 0x5661d6, 0xb26a12, 0xc04a63, 0x6b6c72]
+/// White text on any of these has a contrast of at least 4.5 to 1.
+pub const ACCENTS: [u32; 6] = [0xd62a56, 0x257a4c, 0x5661d6, 0xa65f0c, 0x8d45c4, 0x65666c]
+pub const ACCENT_NAMES: [str; 7] = ["Ember", "Green", "Indigo", "Amber", "Violet", "Graphite", "Same as macOS"]
 
 pub fn look(s: Settings, sys_dark: bool, sys_accent: u32) -> Look {
     let dark = if s.theme == 0 { sys_dark } else { s.theme == 2 }
     let accent = rgb(if s.accent < 6 { ACCENTS[s.accent] } else { sys_accent })
     if dark {
         Look {
-            dark, accent, bg: rgb(0x15181a), side: rgb(0x1b1f22), card: rgb(0x1f2427), line: rgb(0x2d3438)
-            control: rgb(0x2f373b), text: rgb(0xf1f4f4), muted: rgb(0x98a3a7)
+            dark, accent, card: rgb(0x2b2930).with_alpha(0.9), line: rgb(0x47434f), control: rgb(0x403d47), hover: rgb(0x4d4955)
+            raised: rgb(0x66616f), text: rgb(0xf4f2f6), muted: rgb(0xb9b5c0)
         }
     } else {
         Look {
-            dark, accent, bg: rgb(0xf3f5f5), side: rgb(0xe9eded), card: rgb(0xffffff), line: rgb(0xe6eaea)
-            control: rgb(0xe4e9e9), text: rgb(0x182023), muted: rgb(0x5d696d)
+            dark, accent, card: rgb(0xffffff).with_alpha(0.9), line: rgb(0xd9d6de), control: rgb(0xe8e6ec), hover: rgb(0xdddae3)
+            raised: rgb(0xffffff), text: rgb(0x1d1a21), muted: rgb(0x5c5763)
         }
+    }
+}
+
+/// The native Liquid Glass a window sits on, tinted enough to keep text on it readable.
+pub fn backdrop(dark: bool, radius: f32) -> ui.GlassKnobs {
+    ui.GlassKnobs {
+        glass_opacity: 1.0, frost_opacity: 0.0, tint_alpha: if dark { 0.6 } else { 0.55 }, corner_radius: radius
+        tint_rgb: if dark { 0x1c1a20 } else { 0xf3f1f6 }, style: .Regular, appearance: if dark { .Dark } else { .Light }
     }
 }
 
@@ -45,9 +56,9 @@ pub fn symbol(mut v: ui.View<Msg>, key: str, name: str, pt: f32, color: ui.Color
 }
 
 pub fn heading(mut v: ui.View<Msg>, l: Look, title: str, detail: str) {
-    let big = ink(mut v, 22.0, ui.FACE_BOLD, l.text)
+    let big = ink(mut v, 20.0, ui.FACE_BOLD, l.text)
     let small = ink(mut v, 13.0, ui.FACE_REGULAR, l.muted)
-    v.col("heading", ui.Box { gap: 4.0 }) { mut v =>
+    v.col("heading", ui.Box { gap: 4.0, pad: ui.Insets { left: 4.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v =>
         v.text("title", title, big)
         v.describe_heading()
         v.text("detail", detail, small)
@@ -64,10 +75,7 @@ pub fn section(mut v: ui.View<Msg>, l: Look, key: str, title: str) {
 }
 
 pub fn card(mut v: ui.View<Msg>, l: Look, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let st = v.style(ui.Style {
-        bg: .Some(l.card), radius: 14.0, corners: .Squircle, pad: ui.Insets.xy(16.0, 5.0)
-        shadow_blur: 14.0, shadow_dy: 3.0, shadow_alpha: if l.dark { 0.22 } else { 0.07 }
-    })
+    let st = v.style(ui.Style { bg: .Some(l.card), radius: 14.0, corners: .Squircle, pad: ui.Insets.xy(16.0, 5.0), border_w: 1.0, border: .Some(l.line) })
     v.col(key, ui.Box { style: st }) { mut v => body(mut v) }
 }
 
@@ -110,8 +118,8 @@ pub fn segments(mut v: ui.View<Msg>, l: Look, key: str, labels: [str], chosen: u
     let at = v.spring(key, chosen.to_f32() * cell, motion.SNAP)
     let shell = v.style(ui.Style { bg: .Some(l.control), corners: .Capsule })
     let pill = v.style(ui.Style {
-        bg: .Some(if l.dark { rgb(0x566267) } else { rgb(0xffffff) }), corners: .Capsule
-        shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.16
+        bg: .Some(l.raised), corners: .Capsule
+        shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: if l.dark { 0.0 } else { 0.12 }
     })
     let base = ui.Style {
         bg: .Some(ui.Color.clear()), corners: .Capsule, font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center)
@@ -148,7 +156,8 @@ pub fn fold(mut v: ui.View<Msg>, l: Look, key: str, title: str, open: bool, move
 
 pub fn button(mut v: ui.View<Msg>, l: Look, key: str, label: str, primary: bool, move msg: Msg) {
     let st = v.style(ui.Style {
-        bg: .Some(if primary { l.accent } else { l.control })
+        bg: .Some(if primary { l.accent } else { l.control }), hover_bg: .Some(if primary { l.accent } else { l.hover })
+        border_w: 1.0, border: .Some(if primary { l.accent } else { l.line })
         color: .Some(if primary { rgb(0xffffff) } else { l.text })
         font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center), corners: .Capsule, pad: ui.Insets.xy(14.0, 6.0)
     })
@@ -160,15 +169,29 @@ fn snap(x: f32, lo: f32, hi: f32, step: f32) -> f32 {
     if y < lo { lo } else if y > hi { hi } else { y }
 }
 
+fn Look.raised_track(l: Look) -> ui.Color { if l.dark { l.raised } else { rgb(0xcfcbd6) } }
+
+/// A titled slider whose two ends say what they mean.
+pub fn slide_row(mut v: ui.View<Msg>, l: Look, key: str, title: str, low: str, high: str, value: f32, lo: f32, hi: f32, step: f32, send: |f32| -> Msg) {
+    let left = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right), color: .Some(l.muted) })
+    let right = ink(mut v, 12.0, ui.FACE_REGULAR, l.muted)
+    row(mut v, l, key, title, "") { mut v =>
+        v.text_box("low", low, fixed(56.0), .Hug, left)
+        slider(mut v, l, "slider", title, value, lo, hi, step, 210.0, send)
+        v.text_box("high", high, fixed(48.0), .Hug, right)
+    }
+}
+
 pub fn slider(mut v: ui.View<Msg>, l: Look, key: str, label: str, value: f32, lo: f32, hi: f32, step: f32, width: f32, send: |f32| -> Msg) {
     let knob: f32 = 16.0
     let travel = width - knob
     let at = travel * ui.clamp01((value - lo) / (hi - lo))
-    let track = v.style(ui.Style { bg: .Some(l.control), corners: .Capsule })
+    let track = v.style(ui.Style { bg: .Some(l.raised_track()), corners: .Capsule })
     let fill = v.style(ui.Style { bg: .Some(l.accent), corners: .Capsule })
     let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     let thumb = v.style(ui.Style {
         bg: .Some(rgb(0xffffff)), corners: .Circle, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.3
+        border_w: 1.0, border: .Some(rgb(0x1d1a21).with_alpha(0.3))
     })
     v.stack(key, ui.Box { w: fixed(width), h: fixed(20.0) }) { mut v =>
         v.row("track_row", ui.Box { h: .Fill, align: .Center }) { mut v =>

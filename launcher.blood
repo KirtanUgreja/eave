@@ -31,7 +31,7 @@ pub fn draw_row(mut v: ui.View<Msg>, l: Look, cfg: Settings, items: Vec<Item>, a
     let first = first_shown(at, items.len())
     let end = std.num.min(items.len(), first + HUD_MAX)
     let on = v.style(ui.Style {
-        bg: .Some(l.text.with_alpha(0.12)), radius: cell * 0.26, corners: .Squircle
+        bg: .Some(l.control), radius: cell * 0.28, corners: .Squircle, border_w: 2.0, border: .Some(l.accent)
     })
     v.col("panel", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
         v.row("cells", ui.Box { w: .Hug }) { mut v =>
@@ -49,13 +49,9 @@ pub fn draw_row(mut v: ui.View<Msg>, l: Look, cfg: Settings, items: Vec<Item>, a
     }
 }
 
+pub const HUD_RADIUS: f32 = 30.0
+
 pub fn draw_hud(s: State, mut v: ui.View<Msg>) {
     let l = look(s.cfg, s.sys_dark, s.sys_accent)
-    let panel = v.style(ui.Style {
-        bg: .Some(l.card.with_alpha(0.74)), radius: 26.0, corners: .Squircle, frost: 24.0, overlay: true
-        border_w: 1.0, border: .Some(l.line)
-    })
-    v.col("root", ui.Box { h: .Fill, style: panel }) { mut v =>
-        draw_row(mut v, l, s.cfg, s.hud.items, s.hud.at, hud_cell(s.cfg.size))
-    }
+    v.col("root", ui.Box { h: .Fill }) { mut v => draw_row(mut v, l, s.cfg, s.hud.items, s.hud.at, hud_cell(s.cfg.size)) }
 }

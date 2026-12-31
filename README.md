@@ -8,13 +8,13 @@
 
 Slide one finger along an edge to change the volume or brightness, skip through a video, or open an app.
 
-`macOS 15+` · `Apple silicon` · `2 MB` · `Fully offline`
+`macOS 15+` · `Apple silicon` · `4 MB` · `Fully offline`
 
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/trackpad-dark.png">
-  <img src="docs/images/trackpad-light.png" width="760" alt="The Trackpad screen, with the right edge set to volume">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/edges-dark.png">
+  <img src="docs/images/edges-light.png" width="760" alt="The Edges page: the trackpad drawn to scale, with a named strip on each edge">
 </picture>
 
 </div>

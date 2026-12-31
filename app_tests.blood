@@ -57,6 +57,7 @@ layer FakeMac: Mac, FakeDesk {
     fn run_shortcut(name: [u8]) -> u32 { note(cell, "shortcut ${std.text.from_utf8_slice(name) ?? ""}"); 1 }
     fn menu_bar(shown: u32, active: u32) {}
     fn front() {}
+    fn fit(height: f32) { note(cell, "fit") }
     fn allowed() -> u32 { 3 }
     fn ask(which: u32) {}
     fn login() -> u32 { 0 }
@@ -222,6 +223,37 @@ priv fn shot(s: State, win: Win, w: f32, h: f32, path: str) needs { ui.WindowHos
     assert sh.screenshot(path)
 }
 
+test "choosing nothing turns an edge off, and choosing an action turns it back on" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .Choose(.Edge, 1), mut cmds)
+        update(mut s, .Choose(.Action, OFF), mut cmds)
+        assert !s.cfg.edges[1].on && s.cfg.edges[1].action == .Volume
+        update(mut s, .Choose(.Action, 2), mut cmds)
+        assert s.cfg.edges[1].on && s.cfg.edges[1].action == .Video
+    }
+}
+
+test "the card says what a slide does, in the direction it is set to" {
+    let e = Settings.fresh().edges[1]
+    assert sentence(e, true) == "Slide up for louder, down for quieter"
+    assert sentence(EdgeCfg { reversed: true, ..e }, true) == "Slide down for louder, up for quieter"
+    assert sentence(EdgeCfg { action: .Video, ..e }, false) == "Slide right to skip ahead, left to go back"
+    assert sentence(EdgeCfg { on: false, ..e }, true) == "Sliding here does nothing"
+}
+
+test "touching an edge lights up its own strip" {
+    let s = blank()
+    assert s.touched() == 9
+    s.finger = .Some((0.97, 0.5))
+    assert s.touched() == 1
+    s.finger = .Some((0.5, 0.03))
+    assert s.touched() == 3
+    s.finger = .Some((0.5, 0.5))
+    assert s.touched() == 9
+}
+
 test "every screen renders" {
     provide { ui.WindowHost, std.sys.SystemEnv } {
         let dir = std.sys.Env.var("EG_SHOTS") ?? ""
@@ -234,15 +266,15 @@ test "every screen renders" {
                 s.allowed = 3
                 s.devices = 1
                 s.finger = .Some((0.95, 0.6))
-                shot(s, .Main, WIN_W, WIN_H, "$dir/${std.text.show(page)}-$theme.png")
+                shot(s, .Main, WIN_W, win_height(s), "$dir/${std.text.show(page)}-$theme.png")
             }
         }
         let tuned = blank()
         tuned.cfg.theme = 1
-        tuned.tune = true
         tuned.edge = 2
         tuned.devices = 1
-        shot(tuned, .Main, WIN_W, WIN_H, "$dir/tuned.png")
+        tuned.allowed = 3
+        shot(tuned, .Main, WIN_W, win_height(tuned), "$dir/tuned.png")
         // Tall enough to show everything that normally scrolls.
         let long = blank()
         long.cfg.theme = 2
