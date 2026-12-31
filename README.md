@@ -93,6 +93,12 @@ Eave is new, and one person looks after it. Two things could cause trouble:
 
 The [changelog](CHANGELOG.md) lists what is new in each release.
 
+## Sponsor an easier install
+
+An Apple developer account costs $99 a year. With one, Apple could check Eave, and you could download and open it without using Terminal.
+
+If you'd like to sponsor that, email [ugrejakirtan0@gmail.com](mailto:ugrejakirtan0@gmail.com).
+
 ## Build it yourself
 
 You need the Xcode Command Line Tools and Blood 0.0.28.
