@@ -6,7 +6,7 @@
 
 Slide along the edges of your Mac's trackpad to change the volume or brightness, skip through a video, or open an app.
 
-Free, open source and written in [Blood](https://blood-lang.org). A 2.8 MB download for Apple silicon Macs with macOS 15 or later.
+Free, open source and written in [Blood](https://blood-lang.org). A 2.8 MB download for Apple silicon Macs with macOS 15 or later. Intel Macs are coming soon, and Windows is planned.
 
 <a href="https://eave.byku.dev"><img src="docs/images/film.webp" width="800" alt="The Eave film. A finger slides along each edge of a trackpad to change the volume and brightness, skip ahead and open an app."></a>
 
@@ -101,6 +101,11 @@ Eave is new, and one person looks after it. Two things could cause trouble:
 
 - It reads touches through a private part of macOS. A macOS update could break that until there is a fix.
 - It is written in [Blood](https://blood-lang.org), a young language that still changes between versions.
+
+What comes next:
+
+- **Intel Macs, soon.** Eave already builds for them. It still needs testing on a real one, so [say hello](https://github.com/KirtanUgreja/eave/issues) if you have one and can help.
+- **Windows, planned.** The part that reads the trackpad has to be written again for Windows, so there is no date yet.
 
 The [changelog](CHANGELOG.md) lists what is new in each release.
 
