@@ -1,5 +1,5 @@
 /// Colours and the small set of controls the screens share. All take the user's accent.
-namespace edgeglide
+namespace eave
 
 /// Glass is kept to the window's backdrop and its top bar. What you read sits on nearly solid cards.
 @derive(Copy) pub struct Look {

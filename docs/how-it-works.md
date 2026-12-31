@@ -52,6 +52,6 @@ EG_SHOTS=/some/folder ./test.sh     # also saves every screen as a PNG
 
 ## Release
 
-`./release.sh` builds `dist/Edgeglide.zip` and its checksum. Attach both to a GitHub release; `install.sh` takes the latest one, and refuses any app not signed with the project's certificate. That certificate is not from Apple, so a zip downloaded in a browser is blocked by macOS, while the script's download opens.
+`./release.sh` builds `dist/Eave.zip` and its checksum. Attach both to a GitHub release; `install.sh` takes the latest one, and refuses any app not signed with the project's certificate. That certificate is not from Apple, so a zip downloaded in a browser is blocked by macOS, while the script's download opens.
 
-The website is `docs/index.html`, one file with no dependencies.
+The website is the `site` folder: one page with no dependencies. GitHub publishes it whenever a change to that folder reaches `main`.

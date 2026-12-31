@@ -1,4 +1,4 @@
-namespace edgeglide
+namespace eave
 
 test "settings survive a round trip to disk" {
     provide { std.sys.MemFs } {

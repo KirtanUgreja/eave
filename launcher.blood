@@ -1,5 +1,5 @@
 /// The row of icons that appears while a finger slides along the launcher edge.
-namespace edgeglide
+namespace eave
 
 pub fn system_symbol(key: str) -> str {
     for i in 0..SYSTEM.len() { if SYSTEM[i].key == key { return SYSTEM[i].symbol.clone() } }

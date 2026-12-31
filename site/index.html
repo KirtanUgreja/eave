@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Edgeglide for Mac</title>
+<title>Eave for Mac</title>
 <meta name="description" content="Slide along the edges of your Mac's trackpad to change volume and brightness, skip through a video or open an app. Free, open source and fully offline.">
-<meta property="og:title" content="Edgeglide: your trackpad has edges">
+<meta property="og:title" content="Eave: your trackpad has edges">
 <meta property="og:description" content="Slide along them for volume, brightness, video and apps. Free, open source and fully offline.">
-<meta property="og:image" content="https://kirtanugreja.github.io/edgeglide/images/icon.png">
+<meta property="og:image" content="https://kirtanugreja.github.io/eave/images/icon.png">
 <meta name="theme-color" content="#2b1636">
 <link rel="icon" href="images/icon.webp">
 <style>
@@ -117,15 +117,15 @@ footer .in{display:flex;flex-wrap:wrap;gap:8px 28px;color:var(--soft)}footer spa
 <header class="hero">
   <canvas id="sea" aria-hidden="true"></canvas>
   <nav>
-    <a class="logo" href="#"><img src="images/icon.webp" width="30" height="30" alt="">Edgeglide</a>
+    <a class="logo" href="#"><img src="images/icon.webp" width="30" height="30" alt="">Eave</a>
     <a class="opt" href="#tour">Tour</a><a class="opt" href="#corners">Corners</a><a href="#install">Install</a>
-    <a href="https://github.com/KirtanUgreja/edgeglide">GitHub</a>
+    <a href="https://github.com/KirtanUgreja/eave">GitHub</a>
   </nav>
   <div class="first">
     <div>
       <h1>Your trackpad has edges. Use&nbsp;them.</h1>
       <p>Slide one finger along an edge of your Mac's trackpad to change the volume or brightness, skip through a video, or open an app.</p>
-      <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/edgeglide/main/install.sh | sh</code><button data-copy>Copy</button></div>
+      <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/eave/main/install.sh | sh</code><button data-copy>Copy</button></div>
       <p class="fine">Paste it in Terminal. Free and open source, for Apple silicon Macs on macOS 15 or later.</p>
     </div>
     <div class="padwrap">
@@ -154,7 +154,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:8px 28px;color:var(--soft)}footer spa
 <section class="band tour" id="tour"><div class="in two">
   <div>
     <h2>Learn it with your own finger</h2>
-    <p class="soft">The first time you open Edgeglide, a short guided tour shows each move and waits for you to make it. The volume and brightness really change as you practise.</p>
+    <p class="soft">The first time you open Eave, a short guided tour shows each move and waits for you to make it. The volume and brightness really change as you practise.</p>
     <p class="soft">Forgot one later? Choose Guided Tour from the menu bar and go through it again.</p>
   </div>
   <div class="film"><video src="images/tour.mp4" poster="images/tour-poster.webp" width="1080" height="1130" muted loop playsinline preload="metadata" aria-label="The guided tour: sliding up for volume, choosing from the launcher, then double-tapping a corner"></video><button id="film">Play</button></div>
@@ -163,7 +163,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:8px 28px;color:var(--soft)}footer spa
 <section class="band sky" id="corners"><div class="in">
   <div class="pair">
     <div><h2>Double-tap a corner</h2><p>Open an app, run a shortcut, mute, play or pause, take a screenshot, or lock the screen. A normal press is still a normal click.</p><img src="images/corners.webp" width="1440" height="1508" loading="lazy" alt="The top left corner set to open Google Chrome"></div>
-    <div><h2>Give an app its own edges</h2><p>Skip through video in Safari and have the same edge do something else in Music. Edgeglide switches when you do.</p><img src="images/apps.webp" width="1440" height="1508" loading="lazy" alt="Safari set up with its own edges"></div>
+    <div><h2>Give an app its own edges</h2><p>Skip through video in Safari and have the same edge do something else in Music. Eave switches when you do.</p><img src="images/apps.webp" width="1440" height="1508" loading="lazy" alt="Safari set up with its own edges"></div>
   </div>
   <div class="launch">
     <img src="images/quick-launcher.webp" width="1188" height="344" loading="lazy" alt="The launcher with Calendar chosen">
@@ -173,7 +173,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:8px 28px;color:var(--soft)}footer spa
 
 <section class="band quiet" id="private"><div class="in">
   <h2>Asleep until you touch an edge</h2>
-  <p class="lead">Edgeglide is a small native app. It wakes when your finger lands on an edge, does its job and goes back to sleep.</p>
+  <p class="lead">Eave is a small native app. It wakes when your finger lands on an edge, does its job and goes back to sleep.</p>
   <div class="figs">
     <div><b>0.02%</b>CPU at rest</div><div><b>23 MB</b>memory at rest</div><div><b>2.8 MB</b>to download</div><div><b>0</b>internet connections</div>
   </div>
@@ -187,13 +187,13 @@ footer .in{display:flex;flex-wrap:wrap;gap:8px 28px;color:var(--soft)}footer spa
 
 <section class="band get" id="install"><div class="in">
   <h2>Install it with one line</h2>
-  <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/edgeglide/main/install.sh | sh</code><button data-copy>Copy</button></div>
+  <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/eave/main/install.sh | sh</code><button data-copy>Copy</button></div>
   <ol>
-    <li><h3>1. Paste it in Terminal</h3><p>It puts Edgeglide in Applications and opens it. It never asks for your password.</p></li>
+    <li><h3>1. Paste it in Terminal</h3><p>It puts Eave in Applications and opens it. It never asks for your password.</p></li>
     <li><h3>2. Allow Accessibility</h3><p>macOS asks for this so a slide can press the volume and brightness keys. It is the only permission.</p></li>
     <li><h3>3. Take the tour</h3><p>Slide each edge once and you know the whole app. Run the same line again whenever you want to update.</p></li>
   </ol>
-  <p class="why"><strong>Why Terminal?</strong> Apple charges $99 a year to check apps before they are shared, and this free project does not pay for that. So Apple has not checked Edgeglide. The script confirms that your download is complete and signed by this project before it installs anything, and you can <a href="https://github.com/KirtanUgreja/edgeglide/blob/main/install.sh">read it first</a> or <a href="https://github.com/KirtanUgreja/edgeglide#build-it-yourself">build the app yourself</a>.</p>
+  <p class="why"><strong>Why Terminal?</strong> Apple charges $99 a year to check apps before they are shared, and this free project does not pay for that. So Apple has not checked Eave. The script confirms that your download is complete and signed by this project before it installs anything, and you can <a href="https://github.com/KirtanUgreja/eave/blob/main/install.sh">read it first</a> or <a href="https://github.com/KirtanUgreja/eave#build-it-yourself">build the app yourself</a>.</p>
 </div></section>
 
 <section class="band faq"><div class="in">
@@ -201,12 +201,12 @@ footer .in{display:flex;flex-wrap:wrap;gap:8px 28px;color:var(--soft)}footer spa
   <div class="list">
     <details><summary>Will it get in the way of normal use?</summary><p>The middle of the trackpad works as it always has. Edges ignore quick or slanted touches and touches just after typing. You can make that stricter, make the edges thinner, or have them work only while you hold a key.</p></details>
     <details><summary>Which videos can it skip?</summary><p>Players and websites that use the left and right arrow keys, such as YouTube. Click the video once first.</p></details>
-    <details><summary>Could a macOS update break it?</summary><p>Yes. Apple has no public way to read where a finger is on the trackpad, so Edgeglide uses a private part of macOS. That is also why it cannot be in the App Store.</p></details>
-    <details><summary>How do I remove it?</summary><p>Run <code>curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/edgeglide/main/install.sh | sh -s -- --remove</code>, or quit it and delete it from Applications.</p></details>
+    <details><summary>Could a macOS update break it?</summary><p>Yes. Apple has no public way to read where a finger is on the trackpad, so Eave uses a private part of macOS. That is also why it cannot be in the App Store.</p></details>
+    <details><summary>How do I remove it?</summary><p>Run <code>curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/eave/main/install.sh | sh -s -- --remove</code>, or quit it and delete it from Applications.</p></details>
   </div>
 </div></section>
 </main>
-<footer><div class="in"><span>MIT licence. Written in <a href="https://github.com/anomalyco/blood">Blood</a>.</span><a href="https://github.com/KirtanUgreja/edgeglide">Source code</a><a href="https://github.com/KirtanUgreja/edgeglide/issues">Report a problem</a><span style="flex-basis:100%">Inspired by <a href="https://www.rimlet.app">Rimlet</a>, and not affiliated with it.</span></div></footer>
+<footer><div class="in"><span>MIT licence. Written in <a href="https://github.com/anomalyco/blood">Blood</a>.</span><a href="https://github.com/KirtanUgreja/eave">Source code</a><a href="https://github.com/KirtanUgreja/eave/issues">Report a problem</a><span style="flex-basis:100%">Inspired by <a href="https://www.rimlet.app">Rimlet</a>, and not affiliated with it.</span></div></footer>
 
 <script>
 {

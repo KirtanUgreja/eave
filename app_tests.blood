@@ -1,5 +1,5 @@
 /// Drives the app from raw touch events to the keys it presses, against a pretend macOS.
-namespace edgeglide
+namespace eave
 
 pub struct Desk { pub queue: Vec<Event> = [], pub log: Vec<str> = [], pub front: str = "" }
 

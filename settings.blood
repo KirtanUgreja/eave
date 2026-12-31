@@ -1,5 +1,5 @@
 /// What the user can change, and how it is kept on disk.
-namespace edgeglide
+namespace eave
 
 @derive(Copy, Eq, Show, std.Json) pub enum Action { Volume, Brightness, Video, Launcher }
 @derive(Copy, Eq, Show, std.Json) pub enum Kind { App, Shortcut, System }
@@ -213,7 +213,7 @@ pub fn Settings.rules(s: Settings, id: str) -> Rules {
 
 pub fn folder() -> str needs { std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? ""
-    std.path.join(home, "Library/Application Support/Edgeglide")
+    std.path.join(home, "Library/Application Support/Eave")
 }
 
 pub fn load(dir: str) -> Settings needs { std.sys.Fs } {

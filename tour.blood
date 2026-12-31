@@ -1,6 +1,6 @@
 /// The guided tour: a dark stage where a ghost finger shows each move and the real one repeats it.
 /// It teaches the edges as they are set up now. Volume and brightness really change; nothing opens.
-namespace edgeglide
+namespace eave
 
 @derive(Copy, Eq, Show) pub enum Stop { Welcome, Allow, Slide(u64), Corner, Finish }
 
@@ -173,7 +173,7 @@ fn words_for(s: State, t: Tour) -> (str, str) {
     let key = if s.cfg.need_key > 0 { "Hold ${KEY_SIGNS[s.cfg.need_key]}, then rest" } else { "Rest" }
     match t.stop() {
         .Welcome => ("Your trackpad has edges.", "Now they do something. Let's try each one, with your own finger.")
-        .Allow => if t.done { ("That's all it needs.", "Edgeglide can now press the volume and brightness keys for you.") }
+        .Allow => if t.done { ("That's all it needs.", "Eave can now press the volume and brightness keys for you.") }
             else { ("First, one permission.", "Accessibility lets a slide press the volume and brightness keys. Nothing else is asked for.") }
         .Slide(i) => {
             let e = s.cfg.edges[i]
@@ -191,7 +191,7 @@ fn words_for(s: State, t: Tour) -> (str, str) {
         }
         .Corner => if t.done { ("Two light taps.", "Give each corner an app or an action on the Edges page.") }
             else { ("Double-tap a corner", "${if s.cfg.need_key > 0 { "Hold ${KEY_SIGNS[s.cfg.need_key]}, then tap" } else { "Tap" }} twice, lightly. Don't press the trackpad in.") }
-        .Finish => ("You're ready.", "Close the window and Edgeglide keeps working. It sleeps until you touch an edge.")
+        .Finish => ("You're ready.", "Close the window and Eave keeps working. It sleeps until you touch an edge.")
     }
 }
 
@@ -430,7 +430,7 @@ pub fn draw_tour(mut v: ui.View<Msg>, s: State, t: Tour) {
         v.row("foot", ui.Box { h: fixed(64.0), align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
             if t.at > 0 { button(mut v, l, "back", "Back", false, .TourGo(false)) }
             let ready = t.done || t.stop() == .Welcome || last
-            button(mut v, l, "next", if last { "Start Using Edgeglide" } else if t.stop() == .Welcome { "Begin" } else if ready { "Next" } else { "Not Now" }, ready, .TourGo(true))
+            button(mut v, l, "next", if last { "Start Using Eave" } else if t.stop() == .Welcome { "Begin" } else if ready { "Next" } else { "Not Now" }, ready, .TourGo(true))
         }
         v.spacer("floor", fixed(1.0), fixed(14.0))
     }

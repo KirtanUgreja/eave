@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="120" alt="Edgeglide icon">
+<img src="site/images/icon.png" width="120" alt="Eave icon">
 
-# Edgeglide
+# Eave
 
 **Your trackpad has edges. Use them.**
 
@@ -21,7 +21,7 @@ Slide one finger along an edge to change the volume or brightness, skip through 
 Paste this in Terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/edgeglide/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/eave/main/install.sh | sh
 ```
 
 Press **Allow** when it asks for Accessibility, its only permission. A short guided tour then shows you every move.
@@ -48,14 +48,14 @@ Any edge can do any of these, or nothing. Each app can have its own edges. The m
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/edges-dark.webp">
   <img src="docs/images/edges-light.webp" width="49%" alt="The Edges page, with the trackpad drawn to scale">
 </picture>
-<img src="docs/images/corners.webp" width="49%" alt="The top left corner set to open Google Chrome">
+<img src="site/images/corners.webp" width="49%" alt="The top left corner set to open Google Chrome">
 <br><br>
-<img src="docs/images/quick-launcher.webp" width="520" alt="The launcher with Calendar chosen">
+<img src="site/images/quick-launcher.webp" width="520" alt="The launcher with Calendar chosen">
 </div>
 
 ## Private by design
 
-- **No internet.** When it starts, Edgeglide asks macOS to refuse it every network connection until it quits. A shortcut you add runs in Apple's own app, so that can still go online.
+- **No internet.** When it starts, Eave asks macOS to refuse it every network connection until it quits. A shortcut you add runs in Apple's own app, so that can still go online.
 - **No keyboard access.** It asks how long ago you last typed, never what.
 - **Asleep until you touch an edge.** It uses almost no CPU at rest, and lets go of the trackpad while your Mac is locked.
 
@@ -64,12 +64,12 @@ Any edge can do any of these, or nothing. Each app can have its own edges. The m
 You need the Xcode Command Line Tools and [Blood](https://blood-lang.org) 0.0.28.
 
 ```sh
-./bundle.sh && open dist/Edgeglide.app
+./bundle.sh && open dist/Eave.app
 ```
 
 ## More
 
-[Using Edgeglide](docs/using.md) · [How it works](docs/how-it-works.md)
+[Using Eave](docs/using.md) · [How it works](docs/how-it-works.md)
 
 <div align="center"><sub>
 

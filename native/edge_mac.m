@@ -1,4 +1,4 @@
-// The macOS half of Edgeglide: only what Blood cannot reach by itself.
+// The macOS half of Eave: only what Blood cannot reach by itself.
 // Touch frames arrive on a private framework thread, go through a small ring, and wake the
 // Blood loop through a pipe. Everything else here runs on the main thread, except the event tap.
 // At rest nothing here runs: no timers, no listeners, and no trackpad while no edge needs it.
@@ -19,7 +19,7 @@
 
 enum { EV_FRAME = 1, EV_MENU = 2, EV_PICKED = 3, EV_LOOK = 4, EV_FOCUS = 5 };
 
-// Mirrors `edgeglide.sys.Event`.
+// Mirrors `eave.sys.Event`.
 typedef struct {
     uint32_t kind;
     uint32_t fingers;
@@ -102,7 +102,7 @@ static bool seal(const char *home_dir) {
         "(deny network-outbound (remote ip \"*:*\"))(deny network-inbound (local ip \"*:*\"))"
         "(deny network-bind (local ip \"*:*\"))(deny process-exec*)(deny process-fork)"
         "(deny file-write* (subpath \"%@\"))"
-        "(allow file-write* (subpath \"%@/Library/Application Support/Edgeglide\")"
+        "(allow file-write* (subpath \"%@/Library/Application Support/Eave\")"
         " (subpath \"%@/Library/Caches\") (subpath \"%@/Library/Saved Application State\"))", h, h, h, h];
     return sandbox_init(profile.UTF8String, 0, NULL) == 0;
 }
@@ -207,7 +207,7 @@ static void watchdog(CFRunLoopTimerRef t, void *u) {
 
 static void *tap_thread(void *arg) {
     (void)arg;
-    pthread_setname_np("edgeglide.tap");
+    pthread_setname_np("eave.tap");
     @autoreleasepool {
         const double never = 1e10;
         atomic_store(&g_watch, CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + never, never, 0, 0, watchdog, NULL));
@@ -452,7 +452,7 @@ static void note_state(NSNotificationCenter *c, NSNotificationName name, bool *f
 
 int32_t eg_start(void) {
     if (g_pipe[0] >= 0) return g_pipe[0];
-    if (!seal(getenv("HOME"))) NSLog(@"Edgeglide could not seal itself off from the network");
+    if (!seal(getenv("HOME"))) NSLog(@"Eave could not seal itself off from the network");
     if (pipe(g_pipe) != 0) return -1;
     for (int i = 0; i < 2; i++) {
         fcntl(g_pipe[i], F_SETFL, O_NONBLOCK);
@@ -673,7 +673,7 @@ void eg_menu_bar(uint32_t shown, uint32_t active) {
     if (!g_item) {
         g_item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
         NSMenu *m = [NSMenu new];
-        NSArray *titles = @[@"Settings…", @"Guided Tour", @"Gestures", @"Quit Edgeglide"];
+        NSArray *titles = @[@"Settings…", @"Guided Tour", @"Gestures", @"Quit Eave"];
         for (NSUInteger i = 0; i < titles.count; i++) {
             if (i == 3) [m addItem:NSMenuItem.separatorItem];
             NSMenuItem *it = [m addItemWithTitle:titles[i] action:@selector(pick:) keyEquivalent:@[@",", @"", @"", @"q"][i]];
@@ -702,7 +702,7 @@ void eg_menu_bar(uint32_t shown, uint32_t active) {
         [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(12, y0 - 1.7, 3.4, 3.4)] fill];
         return YES;
     }];
-    im.accessibilityDescription = @"Edgeglide";
+    im.accessibilityDescription = @"Eave";
     im.template = YES;
     g_item.button.image = im;
     g_item.button.appearsDisabled = !active;
@@ -710,7 +710,7 @@ void eg_menu_bar(uint32_t shown, uint32_t active) {
 }
 
 static NSWindow *settings_window(void) {
-    for (NSWindow *w in NSApp.windows) if ((w.styleMask & NSWindowStyleMaskTitled) && [w.title isEqualToString:@"Edgeglide"]) return w;
+    for (NSWindow *w in NSApp.windows) if ((w.styleMask & NSWindowStyleMaskTitled) && [w.title isEqualToString:@"Eave"]) return w;
     return nil;
 }
 

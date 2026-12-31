@@ -1,8 +1,8 @@
-/// Edgeglide: controls along the edges of a Mac trackpad. Runs entirely offline.
+/// Eave: controls along the edges of a Mac trackpad. Runs entirely offline.
 Package {
-    name: "edgeglide"
+    name: "eave"
     version: "0.1.0"
-    entry: "edgeglide.main"
+    entry: "eave.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.app", source: .Blood, allow_ffi: true },

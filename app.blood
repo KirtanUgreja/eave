@@ -1,8 +1,8 @@
 /// The app's state and what each message does to it.
-namespace edgeglide
+namespace eave
 
-pub const VERSION: str = "0.2.0"
-const OWN_ID: str = "local.edgeglide"
+pub const VERSION: str = "0.3.0"
+const OWN_ID: str = "io.github.kirtanugreja.eave"
 
 @derive(Copy, Eq, Show) pub enum Page { Trackpad, Launcher, Settings }
 /// Parts of the window that stay folded until asked for.
@@ -391,7 +391,7 @@ fn State.flip(mut s: State, f: Flag) needs { Mac } {
         .Login => {
             let done = Mac.set_login(if s.login { 0 } else { 1 })
             s.login = Mac.login() == 1
-            s.note = if done == 1 { "" } else { "macOS did not allow it. Move Edgeglide to Applications and try again." }
+            s.note = if done == 1 { "" } else { "macOS did not allow it. Move Eave to Applications and try again." }
         }
     }
 }
@@ -424,7 +424,7 @@ pub fn State.support(s: State) -> str {
         let on = if e.on { "on" } else { "off" }
         kinds.push("  ${std.text.show(e.action)} ($on) width ${(e.width * 100.0).to_u64()}% threshold ${(e.threshold * 100.0).to_u64()}%\n")
     }
-    "Edgeglide $VERSION\nTrackpads: ${s.devices}\nAccessibility: ${if s.allowed == 1 { "allowed" } else { "not allowed" }}\nApps with their own edges: ${s.cfg.apps.len()}\nGuard: ${std.text.show(s.cfg.guarding)}\nEdges (left, right, top, bottom):\n$kinds"
+    "Eave $VERSION\nTrackpads: ${s.devices}\nAccessibility: ${if s.allowed == 1 { "allowed" } else { "not allowed" }}\nApps with their own edges: ${s.cfg.apps.len()}\nGuard: ${std.text.show(s.cfg.guarding)}\nEdges (left, right, top, bottom):\n$kinds"
 }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Fs } {

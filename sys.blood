@@ -1,5 +1,5 @@
 /// The macOS services in `native/edge_mac.m`.
-namespace edgeglide
+namespace eave
 
 pub const EV_FRAME: u32 = 1
 pub const EV_MENU: u32 = 2

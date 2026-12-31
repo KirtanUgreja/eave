@@ -72,7 +72,7 @@ static void locking(void) {
 
 static void sealed(void) {
     CHECK(!seal("/no/such/home"));
-    char dir[] = "/private/tmp/edgeglide-test-XXXXXX";
+    char dir[] = "/private/tmp/eave-test-XXXXXX";
     CHECK(mkdtemp(dir) != NULL);
     CHECK(seal(dir));
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(9), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};

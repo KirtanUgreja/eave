@@ -1,5 +1,5 @@
 /// Spots a double tap in a corner of the trackpad. Pure, like `gesture.blood`.
-namespace edgeglide
+namespace eave
 
 /// A corner's reach as a share of the trackpad: a square on its real proportions.
 pub const CORNER_W: f32 = 0.13

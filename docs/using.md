@@ -1,4 +1,4 @@
-# Using Edgeglide
+# Using Eave
 
 ## Forgot a move?
 
@@ -23,7 +23,7 @@ On **Edges**, press **Add App…** and choose it. It starts with a copy of your 
 | Problem | Try |
 |---|---|
 | Nothing happens | Check the switch at the top right, then **Settings → Permission**. If **Only work while I hold** is set, hold that key. |
-| It is allowed, but still nothing | In System Settings → Accessibility, remove Edgeglide with **−**, then press **Allow** in the app again. |
+| It is allowed, but still nothing | In System Settings → Accessibility, remove Eave with **−**, then press **Allow** in the app again. |
 | An edge reacts by accident | Choose **Strict** in Settings, make the edge narrower, or require a key. |
 | An edge reacts too late | Lower **Starts after sliding**, or choose **Off** for accidental touches. |
 | A video does not skip | Add the player under **Settings → Skip video**. It must use the arrow keys. |
@@ -31,4 +31,4 @@ On **Edges**, press **Add App…** and choose it. It starts with a copy of your 
 
 ## Remove it
 
-Quit Edgeglide and delete the app, or run the install line with `| sh -s -- --remove` at the end. Your settings are in `~/Library/Application Support/Edgeglide`.
+Quit Eave and delete the app, or run the install line with `| sh -s -- --remove` at the end. Your settings are in `~/Library/Application Support/Eave`.

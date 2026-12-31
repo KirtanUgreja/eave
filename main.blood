@@ -1,12 +1,12 @@
-/// Edgeglide's entry point: declares the two windows and runs the loop.
-namespace edgeglide
+/// Eave's entry point: declares the two windows and runs the loop.
+namespace eave
 
 fn hud_wanted(s: State) -> bool { !s.main_open || !s.hud.items.is_empty() }
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let theme: ui.tokens.Theme = if look(s.cfg, s.sys_dark, s.sys_accent).dark { .Dark } else { .Light }
     if s.main_open {
-        sh.window_with(.Main, "Edgeglide", ui.app.WindowSpec {
+        sh.window_with(.Main, "Eave", ui.app.WindowSpec {
             kind: .Standard { initial_size: ui.Size { w: WIN_W, h: win_height(s) }, min: .Some(ui.Size { w: WIN_W, h: 360.0 }), close: .Ask }
             theme, capacity: 1024
         })
@@ -19,7 +19,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     // While settings are closed, a hidden window keeps the loop receiving touches. Otherwise it exists
     // only while in use: with two windows open, the loop polls instead of sleeping.
     if hud_wanted(s) {
-        sh.window_with(.Hud, "Edgeglide launcher", ui.app.WindowSpec {
+        sh.window_with(.Hud, "Eave launcher", ui.app.WindowSpec {
             kind: .OverlayHud {
                 size: hud_size(s.cfg, s.hud.items.len()), origin: .Some(s.hud_at), ignores_mouse: true, visible: !s.hud.items.is_empty()
             }

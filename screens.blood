@@ -2,7 +2,7 @@
 ///
 /// The trackpad is drawn to scale: its coloured strips are exactly where a slide counts. Every strip
 /// carries its name in words, and the card below holds the options of the chosen one.
-namespace edgeglide
+namespace eave
 
 pub const WIN_W: f32 = 720.0
 const COLUMN_W: f32 = 656.0
@@ -90,7 +90,7 @@ fn top_bar(mut v: ui.View<Msg>, l: Look, s: State) {
         v.space()
         v.row("enabled", ui.Box { w: fixed(130.0), align: .Center, justify: .End, gap: 9.0 }) { mut v =>
             v.text("label", if s.cfg.enabled { "On" } else { "Paused" }, words)
-            switch(mut v, l, "switch", "Edgeglide on", s.cfg.enabled, .Flip(.Enabled))
+            switch(mut v, l, "switch", "Eave on", s.cfg.enabled, .Flip(.Enabled))
         }
     }
 }
@@ -99,7 +99,7 @@ fn top_bar(mut v: ui.View<Msg>, l: Look, s: State) {
 
 fn edges_page(mut v: ui.View<Msg>, l: Look, s: State) {
     let tip = "Slide on the strips, double-tap the corners. Click either to change it."
-    let detail = if !s.cfg.enabled { "Edgeglide is paused. Turn it on at the top right." }
+    let detail = if !s.cfg.enabled { "Eave is paused. Turn it on at the top right." }
         else if s.cfg.need_key > 0 { "Hold ${KEY_SIGNS[s.cfg.need_key]} while you slide. $tip" } else { tip }
     let own = s.cfg.app_ix(s.view)
     if own is .Some(at) && s.cfg.enabled {
@@ -120,7 +120,7 @@ fn edges_page(mut v: ui.View<Msg>, l: Look, s: State) {
         card(mut v, l, "none") { mut v => row(mut v, l, "row", "No trackpad found", "Connect a Magic Trackpad, or open the lid.") { mut _v => } }
     } else if s.allowed == 0 {
         card(mut v, l, "warn") { mut v =>
-            row(mut v, l, "ax", "Edgeglide needs your permission", "Allow Accessibility, so a slide can press the volume, brightness and arrow keys.") { mut v =>
+            row(mut v, l, "ax", "Eave needs your permission", "Allow Accessibility, so a slide can press the volume, brightness and arrow keys.") { mut v =>
                 button(mut v, l, "allow", "Allow…", true, .Allow)
             }
         }
@@ -567,7 +567,7 @@ fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
         line(mut v, l, "l0")
         row(mut v, l, "window", "Show this window when it opens", "") { mut v => switch(mut v, l, "switch", "Show window", s.cfg.window_at_start, .Flip(.AtStart)) }
         line(mut v, l, "l1")
-        row(mut v, l, "menu", "Show in the menu bar", if s.cfg.menu_icon { "" } else { "Open Edgeglide again to get this window back." }) { mut v =>
+        row(mut v, l, "menu", "Show in the menu bar", if s.cfg.menu_icon { "" } else { "Open Eave again to get this window back." }) { mut v =>
             switch(mut v, l, "switch", "Menu bar", s.cfg.menu_icon, .Flip(.MenuIcon))
         }
     }
@@ -582,7 +582,7 @@ fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
 
     let small = ink(mut v, 12.0, ui.FACE_REGULAR, l.muted)
     v.row("foot", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets { left: 0.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-        v.text("version", "Edgeglide $VERSION. Works offline.", small)
+        v.text("version", "Eave $VERSION. Works offline.", small)
         v.space()
         button(mut v, l, "copy", "Copy Details for Support", false, .CopySupport)
         button(mut v, l, "reset", if s.sure { "Really Reset?" } else { "Reset All…" }, s.sure, .ResetAll)

@@ -6,6 +6,6 @@
 *.exp
 *.o
 *.obj
-/edgeglide
+/eave
 
 dist/

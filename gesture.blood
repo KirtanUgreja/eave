@@ -1,6 +1,6 @@
 /// Decides whether a finger near the rim of the trackpad means it. Pure: no clock, no I/O.
 /// Positions are shares of the trackpad, with (0, 0) at the bottom left.
-namespace edgeglide
+namespace eave
 
 @derive(Copy, Eq, Show, std.Json) pub enum Edge { Left, Right, Top, Bottom }
 @derive(Copy, Eq, Show, std.Json) pub enum Guard { Off, Balanced, Strict }

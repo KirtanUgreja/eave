@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds dist/Edgeglide.app, or the .app given as $1.
+# Builds dist/Eave.app, or the .app given as $1.
 #
 # The hardened runtime stops other programs from loading code into the app to borrow its
 # Accessibility permission. The signature decides who else could pose as it:
@@ -11,13 +11,13 @@ out=${1:-}
 case "$out" in ""|/*.app) ;; *.app) out="$PWD/$out" ;; *) echo "usage: bundle.sh [path/to/Name.app]" >&2; exit 2 ;; esac
 cd "$(dirname "$0")"
 export PATH="$HOME/.blood/bin:$PATH"
-app=${out:-$PWD/dist/Edgeglide.app}
+app=${out:-$PWD/dist/Eave.app}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-new="$work/Edgeglide.app"
+new="$work/Eave.app"
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources" "$(dirname "$app")"
-blood build edgeglide.main -o "$new/Contents/MacOS/edgeglide"
-strip -x "$new/Contents/MacOS/edgeglide"
+blood build eave.main -o "$new/Contents/MacOS/eave"
+strip -x "$new/Contents/MacOS/eave"
 cp Info.plist "$new/Contents/Info.plist"
 cp icon/built/Assets.car icon/built/AppIcon.icns "$new/Contents/Resources/"
 cp LICENSE "$new/Contents/Resources/LICENSE.txt"

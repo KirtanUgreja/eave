@@ -1,4 +1,4 @@
-namespace edgeglide
+namespace eave
 
 fn rules(g: Guard) -> Rules { Rules { rims: [Rim {}, Rim {}, Rim { width: 0.12 }, Rim { width: 0.12 }], guarding: g } }
 
