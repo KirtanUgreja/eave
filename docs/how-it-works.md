@@ -15,17 +15,21 @@ flowchart LR
 | `app.blood` | The app's state, and what each slide does |
 | `settings.blood` | Settings, and saving them |
 | `screens.blood`, `launcher.blood`, `widgets.blood` | The interface |
-| `sys.blood`, `native/edge_mac.m` | The macOS side: touches, keys, menu bar |
+| `news.blood` | Offering a newer version |
+| `sys.blood`, `native/edge_mac.m` | The macOS side: touches, keys, menu bar, and putting an update in place |
+| `native/updates_mac.m` | The helper that goes online |
 
 ## Asleep until needed
 
-- Once it has permission, nothing polls and no timer runs. A touch that starts on an edge or a corner in use wakes the app; any other is ignored at once.
+- Once it has permission, nothing polls, and the only timer rings once a day to look for a newer version. A touch that starts on an edge or a corner in use wakes the app; any other is ignored at once.
 - The trackpad is released while gestures are paused, the Mac is locked, its screens sleep, or no edge is on.
 - The Edges page follows your finger only while its window is in front.
 
 ## Safety
 
-- `seal` in `edge_mac.m` puts the app in a macOS sandbox at startup: no network, no child processes, and no writing in your home folder outside its own settings and caches. It cannot be lifted while the app runs.
+- `seal` in `edge_mac.m` puts the app in a macOS sandbox at startup: no network, no child processes, and no writing in your home folder outside its own settings and caches (and its own app, if you keep it there). It cannot be lifted while the app runs.
+- `updates_mac.m` is the only part that goes online. It is an app of its own inside Eave.app, so it has none of Eave's permissions. macOS keeps it from reading your home folder, from writing outside one cache folder, and from starting anything but the unzipper. It sends no cookies and nothing about you, though GitHub sees your IP address, as any website does.
+- Eave itself puts an update in place, and only if it is whole, signed with this project's certificate, newer than what is running, and able to run on your macOS.
 - `bundle.sh` turns on the hardened runtime, so other programs cannot load code into the app or attach to it to borrow its Accessibility permission.
 - There are no secrets in the app. Anyone can read this code, and that gives them no way in.
 - It cannot protect a Mac that already runs malware as you.
@@ -50,8 +54,12 @@ EG_SHOTS=/some/folder ./test.sh     # also saves every screen as a PNG
 - Touches come from Apple's private MultitouchSupport framework. A macOS update could break it, and the App Store does not accept it.
 - `bundle.sh` signs with a certificate named **Edgeglide Signing** if your keychain has one, so macOS keeps the permission between builds. Without it, macOS asks again after each rebuild.
 
+## Version
+
+It is written once, in `app.blood`, and every change raises it: `./version.sh patch`, `minor` or `major`. `./test.sh` checks that. So does a commit hook, once you turn it on with `git config core.hooksPath .githooks`.
+
 ## Release
 
-`./release.sh` builds `dist/Eave.zip` and its checksum. Attach both to a GitHub release; `install.sh` takes the latest one, and refuses any app not signed with the project's certificate. That certificate is not from Apple, so a zip downloaded in a browser is blocked by macOS, while the script's download opens.
+`./release.sh` builds `dist/Eave.zip` and its checksum, and prints the line that publishes them. The release's tag must be `v` and the version, such as `v0.4.0`: once a day, Eave compares it with its own and offers the update. Both that and `install.sh` take the latest release, and refuse any app not signed with the project's certificate. That certificate is not from Apple, so a zip downloaded in a browser is blocked by macOS, while the script's download opens.
 
 The website is the `site` folder: one page with no dependencies. To publish it, run `vercel deploy --prod` in that folder.

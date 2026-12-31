@@ -8,7 +8,7 @@
 
 Slide one finger along an edge to change the volume or brightness, skip through a video, or open an app.
 
-`macOS 15+` · `Apple silicon` · `2.8 MB download` · `Fully offline` · `MIT`
+`macOS 15+` · `Apple silicon` · `2.8 MB download` · `Private by design` · `MIT`
 
 <br>
 
@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/eave/main/install.sh |
 
 Press **Allow** when it asks for Accessibility, its only permission. A short guided tour then shows you every move.
 
-Run the same line again to update. To remove it, end the line with `| sh -s -- --remove`.
+Eave tells you when there is a new version, and updates itself when you press **Update**. Versions before 0.4.0 cannot, so run the same line again for those. To remove Eave, end the line with `| sh -s -- --remove`.
 
 <sub>Apple has not checked this app, because that needs a paid developer account. [The script](install.sh) checks that the download is complete and signed by this project before it installs anything.</sub>
 
@@ -55,7 +55,8 @@ Any edge can do any of these, or nothing. Each app can have its own edges. The m
 
 ## Private by design
 
-- **No internet.** When it starts, Eave asks macOS to refuse it every network connection until it quits. A shortcut you add runs in Apple's own app, so that can still go online.
+- **Eave never goes online.** When it starts, it asks macOS to refuse it every network connection until it quits. A shortcut you add runs in Apple's own app, so that can still go online.
+- **A separate helper looks for updates.** Once a day it asks GitHub for the newest version's number, and sends nothing about you. It has no permissions, and macOS keeps it from reading your home folder. Turn it off under **Settings → Updates**.
 - **No keyboard access.** It asks how long ago you last typed, never what.
 - **Asleep until you touch an edge.** It uses almost no CPU at rest, and lets go of the trackpad while your Mac is locked.
 

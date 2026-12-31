@@ -1,0 +1,146 @@
+/// The offer of a newer version: when it is made, where it is shown, and what each answer does.
+namespace eave
+
+/// How macOS tells the app about the newest version. What the app then sends itself is done too.
+fn tell(mut s: State, said: u32) needs { Mac, FakeDesk, std.sys.Fs } {
+    let cmds = ui.Cmds.new<Msg>()
+    FakeDesk.send(Event { kind: EV_NEWS, touch: said })
+    update(mut s, .Wake, mut cmds)
+    let next = ui.Cmds.new<Msg>()
+    cmds.drain() { move e => if move e is .Send(m) { update(mut s, move m, mut next) } }
+}
+
+/// The state after GitHub was found to have `version`.
+fn found(version: str, main_open: bool) -> State needs { Mac, FakeDesk, std.sys.Fs } {
+    let s = State { main_open, ..blank() }
+    FakeDesk.set_newest(version)
+    tell(mut s, 1)
+    s
+}
+
+test "a newer version is offered in the window while that is open, and on a card while it is not" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = found("9.1.0", true)
+        assert s.offer && s.newest == "9.1.0" && !card_wanted(s)
+        assert win_height(s) > win_height(blank())
+        let away = found("9.1.0", false)
+        assert card_wanted(away)
+        // Top right, inside the screen of the pretend Mac.
+        assert away.card_at.x == 1440.0 - CARD.w - 14.0 && away.card_at.y == 860.0 - CARD.h - 14.0
+        // The card keeps the loop going by itself, so the launcher's hidden window is not needed too.
+        assert !hud_wanted(away)
+        assert away.offer_words().0 == "Eave 9.1.0 is ready"
+    }
+}
+
+test "nothing is offered when this is the newest version, or GitHub does not answer" {
+    provide { FakeMac, std.sys.MemFs } {
+        for said in [0u32, 2] {
+            let s = State { main_open: false, ..blank() }
+            tell(mut s, said)
+            assert !s.offer && !card_wanted(s) && s.newest.is_empty()
+        }
+        // One that is known stays known through a day offline.
+        let s = found("9.1.0", true)
+        tell(mut s, 2)
+        assert s.newest == "9.1.0" && s.news == .Newer
+    }
+}
+
+test "an update put off is not offered again, but the next version is" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = found("9.1.0", false)
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .UpdateLater, mut cmds)
+        assert !card_wanted(s) && s.cfg.passed == "9.1.0"
+        update(mut s, .Save, mut cmds)
+        // The same answer the next day, and again after a restart.
+        tell(mut s, 1)
+        assert !card_wanted(s) && s.newest == "9.1.0"
+        let again = State { cfg: load("cfg"), main_open: false, ..blank() }
+        tell(mut again, 1)
+        assert !card_wanted(again) && again.standing() == "Eave 9.1.0 is ready."
+        FakeDesk.set_newest("9.2.0")
+        tell(mut again, 1)
+        assert card_wanted(again)
+    }
+}
+
+test "closing the window on an offer does not bring up the card" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = found("9.1.0", true)
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .CloseMain, mut cmds)
+        assert !card_wanted(s) && hud_wanted(s) && s.cfg.passed.is_empty()
+        tell(mut s, 1)
+        assert !card_wanted(s)
+    }
+}
+
+test "updating fetches once, saves the settings and hands over to the new version" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = found("9.1.0", true)
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .Turn(.Spacing, 0.12), mut cmds)
+        update(mut s, .UpdateNow, mut cmds)
+        update(mut s, .UpdateNow, mut cmds)
+        assert count(FakeDesk.log(), "update") == 1 && s.news == .Fetching
+        // An answer to an earlier question changes nothing, and closing the window keeps it in sight.
+        tell(mut s, 0)
+        assert s.news == .Fetching && s.offer
+        update(mut s, .CloseMain, mut cmds)
+        assert card_wanted(s)
+        tell(mut s, 3)
+        assert count(FakeDesk.log(), "reopen") == 1 && load("cfg").spacing == 0.12
+    }
+}
+
+test "an update that fails says why, changes nothing and can be tried again" {
+    provide { FakeMac, std.sys.MemFs } {
+        for said in 4..8u32 {
+            let s = found("9.1.0", false)
+            let cmds = ui.Cmds.new<Msg>()
+            update(mut s, .UpdateNow, mut cmds)
+            let before = count(FakeDesk.log(), "update")
+            tell(mut s, said)
+            assert card_wanted(s) && s.offer_words().0 != "Eave 9.1.0 is ready" && s.standing() == s.offer_words().0
+            update(mut s, .UpdateNow, mut cmds)
+            assert count(FakeDesk.log(), "update") == before + 1 && s.news == .Fetching
+        }
+        assert count(FakeDesk.log(), "reopen") == 0
+    }
+}
+
+test "the menu updates too, even after the offer was put off" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = found("9.1.0", false)
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .UpdateLater, mut cmds)
+        FakeDesk.send(Event { kind: EV_MENU, touch: 5 })
+        update(mut s, .Wake, mut cmds)
+        assert s.news == .Fetching && card_wanted(s)
+    }
+}
+
+test "checks can be turned off, and one can still be asked for" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = found("9.1.0", true)
+        let cmds = ui.Cmds.new<Msg>()
+        assert count(FakeDesk.log(), "updates 0") == 0
+        update(mut s, .Flip(.Updates), mut cmds)
+        assert !s.offer && count(FakeDesk.log(), "updates 0") == 1
+        update(mut s, .CheckNow, mut cmds)
+        assert s.news == .Asking && count(FakeDesk.log(), "check") == 1
+    }
+}
+
+test "settings from before there were updates still load, with checks on" {
+    provide { std.sys.MemFs } {
+        let old = std.json.encode(Settings.fresh()).replace(",\"updates\":true,\"passed\":\"\"", "")
+        assert !old.contains("updates")
+        std.sys.Fs.make_dir_all("cfg") ?? ()
+        std.sys.write_text("cfg/settings.json", old) ?? ()
+        let got = load("cfg")
+        assert got.updates && got.passed.is_empty() && got.edges == Settings.fresh().edges
+    }
+}

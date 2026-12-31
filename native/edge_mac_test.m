@@ -5,8 +5,11 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 
 static bool f_locked;
 CFDictionaryRef fake_session(void) {
@@ -70,11 +73,55 @@ static void locking(void) {
     g_focus = false; sync_devices(); CHECK(!devices_wanted());
 }
 
-static void sealed(void) {
-    CHECK(!seal("/no/such/home"));
-    char dir[] = "/private/tmp/eave-test-XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    CHECK(seal(dir));
+// A small app, signed for this Mac only. Returns where it is.
+static NSURL *made(NSString *dir, NSString *name, NSString *version, NSString *os) {
+    NSURL *app = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:name]], *in = [app URLByAppendingPathComponent:@"Contents/MacOS"];
+    NSFileManager *f = NSFileManager.defaultManager;
+    [f createDirectoryAtURL:in withIntermediateDirectories:YES attributes:nil error:nil];
+    [f copyItemAtPath:@"/usr/bin/true" toPath:[in.path stringByAppendingPathComponent:@"t"] error:nil];
+    [@{@"CFBundleIdentifier": @"test.eave", @"CFBundleExecutable": @"t", @"CFBundlePackageType": @"APPL",
+       @"CFBundleShortVersionString": version, @"LSMinimumSystemVersion": os} writeToURL:[app URLByAppendingPathComponent:@"Contents/Info.plist"] error:nil];
+    pid_t p; char *args[] = {"/usr/bin/codesign", "-fs", "-", (char *)app.fileSystemRepresentation, NULL};
+    posix_spawn_file_actions_t quiet; posix_spawn_file_actions_init(&quiet); posix_spawn_file_actions_addopen(&quiet, 2, "/dev/null", O_WRONLY, 0);
+    CHECK(posix_spawn(&p, args[0], &quiet, NULL, args, NULL) == 0); waitpid(p, NULL, 0);
+    return app;
+}
+static NSString *version_at(NSURL *app) {
+    return [NSDictionary dictionaryWithContentsOfURL:[app URLByAppendingPathComponent:@"Contents/Info.plist"] error:nil][@"CFBundleShortVersionString"];
+}
+
+static void versions(void) {
+    CHECK(is_newer(@"0.10.0", @"0.9.9") && is_newer(@"1.0.0", @"0.99.99") && is_newer(@"0.4.1", @"0.4.0"));
+    CHECK(!is_newer(@"0.4.0", @"0.4.0") && !is_newer(@"0.3.0", @"0.4.0") && !is_newer(@"0.5.0", nil) && !is_newer(nil, @"0.4.0"));
+    NSArray *odd = @[@"", @"0.5", @"v0.5.0", @"0.5.0\n", @"0.5.0-beta", @"0.5.0.1", @"99999.0.0", @"0.5.0 <b>", @"../../x"];
+    for (NSString *v in odd) CHECK(!is_version(v));
+}
+
+// The project's own signature cannot be made here, so these apps are held to a rule they can meet.
+static NSString *const THEIRS = @"identifier \"test.eave\"";
+static void replacing(NSString *home, NSURL *here) {
+    NSURL *next = made(home, @"Next.app", @"0.5.0", @"15.0"), *bent = made(home, @"Bent.app", @"0.5.0", @"15.0");
+    [@"x" writeToURL:[bent URLByAppendingPathComponent:@"Contents/extra"] atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    CHECK(replace_app(here, [NSURL fileURLWithPath:[home stringByAppendingPathComponent:@"Gone.app"]], @"0.4.0", THEIRS) == NEWS_UNFETCHED);
+    CHECK(replace_app(here, next, @"0.4.0", OURS) == NEWS_REFUSED);                                       // signed by someone else
+    CHECK(replace_app(here, bent, @"0.4.0", THEIRS) == NEWS_REFUSED);                                     // changed since it was signed
+    CHECK(replace_app(here, made(home, @"Old.app", @"0.3.0", @"15.0"), @"0.4.0", THEIRS) == NEWS_REFUSED);
+    CHECK(replace_app(here, made(home, @"Same.app", @"0.4.0", @"15.0"), @"0.4.0", THEIRS) == NEWS_REFUSED);  // or it would offer it for ever
+    CHECK(replace_app(here, made(home, @"Far.app", @"0.5.0", @"99.0"), @"0.4.0", THEIRS) == NEWS_OLD_MACOS);
+    chmod(home.fileSystemRepresentation, 0500);
+    CHECK(replace_app(here, next, @"0.4.0", THEIRS) == NEWS_STUCK);                                       // not allowed to write there
+    chmod(home.fileSystemRepresentation, 0700);
+    CHECK([version_at(here) isEqual:@"0.4.0"]);  // after all that, still the one that was there
+    CHECK(replace_app(here, next, @"0.4.0", THEIRS) == NEWS_PLACED && [version_at(here) isEqual:@"0.5.0"]);
+}
+
+static void sealed(NSString *home) {
+    NSURL *here = made(home, @"Here.app", @"0.4.0", @"15.0"), *later = made(home, @"Later.app", @"0.6.0", @"15.0");
+    replacing(home, here);
+    CHECK(!seal("/no/such/home", NULL));
+    CHECK(seal(home.fileSystemRepresentation, here.fileSystemRepresentation));
+    // Even in the home folder the app can still be replaced, though nothing beside it can be written to.
+    CHECK(replace_app(here, later, @"0.5.0", THEIRS) == NEWS_PLACED && [version_at(here) isEqual:@"0.6.0"]);
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(9), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     int s = socket(AF_INET, SOCK_STREAM, 0);
     CHECK(connect(s, (void *)&a, sizeof a) != 0 && errno == EPERM); close(s);
@@ -86,16 +133,18 @@ static void sealed(void) {
     CHECK(bind(s, (void *)&a, sizeof a) != 0 && errno == EPERM); close(s);
     pid_t p; char *args[] = {"/usr/bin/true", NULL};
     CHECK(posix_spawn(&p, args[0], NULL, NULL, args, NULL) == EPERM);
-    NSString *file = [@(dir) stringByAppendingPathComponent:@"x"];
+    NSString *file = [home stringByAppendingPathComponent:@"x"];
     CHECK(open(file.fileSystemRepresentation, O_CREAT | O_WRONLY, 0600) < 0 && errno == EPERM);
 }
 
-int main(void) {
+// Works in the folder it is given, which test.sh throws away.
+int main(int argc, char **argv) {
     @autoreleasepool {
-        touches(); locking();
+        if (argc != 2) return 2;
+        touches(); locking(); versions();
         double now = now_s();
         CHECK(since_typing(now) == 100);
-        sealed();
+        sealed(@(argv[1]));
         CHECK(!eg_open((const uint8_t *)"https://example.com", 19));
         CHECK(!eg_open((const uint8_t *)"/no/such/file", 13));
         if (bad) printf("native: %d failed\n", bad); else printf("native: all passed\n");

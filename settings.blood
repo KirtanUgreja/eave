@@ -41,7 +41,7 @@ namespace eave
     pub spacing: f32
     /// 0 follows macOS, 1 light, 2 dark.
     pub theme: u64
-    /// Index into `ACCENTS`; the last follows macOS.
+    /// Index into `ACCENT_NAMES`: a light for each action, or one colour for everything.
     pub accent: u64
     /// 0 top, 1 center, 2 bottom.
     pub position: u64
@@ -50,6 +50,10 @@ namespace eave
     pub menu_icon: bool
     pub window_at_start: bool
     pub players: Vec<Player>
+    /// Look for a newer version once a day.
+    pub updates: bool = true
+    /// The version whose update was put off. It is not offered again until there is another.
+    pub passed: str = ""
 }
 
 pub struct SystemAction { pub key: str, pub name: str, pub symbol: str }
@@ -189,7 +193,7 @@ pub fn Settings.repair(mut s: Settings) {
     s.spacing = within(s.spacing, 0.04, 0.16)
     if s.need_key > 5 { s.need_key = 0 }
     if s.theme > 2 { s.theme = 0 }
-    if s.accent > 6 { s.accent = 0 }
+    if s.accent > 7 { s.accent = 0 }
     if s.position > 2 { s.position = 2 }
     if s.size > 2 { s.size = 1 }
     // Ids name rows on screen, so they must be unique.

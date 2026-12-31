@@ -1,16 +1,16 @@
 /// The app's state and what each message does to it.
 namespace eave
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.4.0"
 const OWN_ID: str = "io.github.kirtanugreja.eave"
 
 @derive(Copy, Eq, Show) pub enum Page { Trackpad, Launcher, Settings }
 /// Parts of the window that stay folded until asked for.
 @derive(Copy, Eq, Show) pub enum Fold { AddMore, Players }
-@derive(Copy, Eq, Show) pub enum Win { Main, Hud }
+@derive(Copy, Eq, Show) pub enum Win { Main, Hud, Card }
 
 /// Yes-or-no settings.
-@derive(Copy, Eq, Show) pub enum Flag { Enabled, KeepPointer, Haptics, ShowName, MenuIcon, AtStart, Login }
+@derive(Copy, Eq, Show) pub enum Flag { Enabled, KeepPointer, Haptics, ShowName, MenuIcon, AtStart, Login, Updates }
 /// Settings chosen from a short list.
 @derive(Copy, Eq, Show) pub enum Pick { Edge, Action, Direction, Guarding, NeedKey, Source, Opens, Theme, Accent, Position, Size }
 @derive(Copy, Eq, Show) pub enum Dial { Sens, Width, Threshold, Spacing }
@@ -55,6 +55,11 @@ const OWN_ID: str = "io.github.kirtanugreja.eave"
     TourGo(bool)
     TourEnd
     Tick
+    CheckNow
+    UpdateNow
+    UpdateLater
+    /// The new version is in place: hand over to it.
+    Reopen
 }
 
 /// The launcher. It is on screen while it has items.
@@ -98,6 +103,14 @@ pub struct State {
     pub tour: Tour = Tour {}
     /// macOS is set to reduce motion.
     pub calm: bool = false
+    pub news: News = .Unasked
+    /// The newest version, while it is newer than this one.
+    pub newest: str = ""
+    /// The update is being offered, on the card at `card_at` while the window is closed.
+    pub offer: bool = false
+    pub card_at: ui.app.Point = ui.app.Point { x: 0.0, y: 0.0 }
+    /// Where this app is, for its own icon.
+    pub me: str = ""
 }
 
 /// Share of the edge one quarter-step of volume or brightness takes: a full slide covers the range.
@@ -119,6 +132,7 @@ pub fn State.watch(s: State) needs { Mac } {
     let live = s.main_open && (s.page == .Trackpad || s.tour.on())
     Mac.bands(w[0], w[1], w[2], w[3], if live { 1 } else { 0 })
     Mac.menu_bar(if s.cfg.menu_icon { 1 } else { 0 }, if s.cfg.enabled { 1 } else { 0 })
+    Mac.updates(if s.cfg.updates { 1 } else { 0 })
 }
 
 pub fn State.refresh(mut s: State) needs { Mac } {
@@ -138,12 +152,10 @@ fn State.recheck(mut s: State) needs { Mac } {
     if was != (s.allowed, s.devices) { s.watch(); Mac.fit(win_height(s)) }
 }
 
-fn State.changed(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
+/// Puts a changed setting to use. `shell` has it saved a moment later.
+fn State.changed(mut s: State) needs { Mac } {
     s.watch()
-    if !s.saving {
-        s.saving = true
-        cmds.after(std.time.millis(400), .Save)
-    }
+    s.saving = true
 }
 
 fn State.drop_slide(mut s: State) needs { Mac } {
@@ -351,8 +363,9 @@ fn State.wake(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
             1 => s.touch(e)
             2 => match e.touch {
                 1 => s.show_main()
-                2 => { s.cfg.enabled = !s.cfg.enabled; s.drop_slide(); s.changed(mut cmds) }
+                2 => { s.cfg.enabled = !s.cfg.enabled; s.drop_slide(); s.changed() }
                 4 => s.start_tour()
+                5 => s.fetch_update()
                 _ => cmds.send(.Quit)
             }
             3 => {
@@ -360,7 +373,7 @@ fn State.wake(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
                 let part = reply(buf, Mac.picked(mut buf)).split("\t")
                 if part.len() == 3 {
                     if e.touch == 0 { s.add_item(.App, part[1], part[0]) } else if e.touch == 2 { s.add_own(part[2], part[1], part[0]) } else if e.touch >= CORNER_TAG { s.set_corner(e.touch.to_u64() - CORNER_TAG.to_u64(), .App, part[1], part[0]) } else { s.add_player(part[2], part[1]) }
-                    s.changed(mut cmds)
+                    s.changed()
                 }
             }
             5 => {
@@ -368,6 +381,7 @@ fn State.wake(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
                 s.finger = .None
                 if s.focused { s.recheck() }
             }
+            6 => s.heard(e.touch, mut cmds)
             _ => s.recheck()
         }
     }
@@ -393,6 +407,7 @@ fn State.flip(mut s: State, f: Flag) needs { Mac } {
             s.login = Mac.login() == 1
             s.note = if done == 1 { "" } else { "macOS did not allow it. Move Eave to Applications and try again." }
         }
+        .Updates => { s.cfg.updates = !s.cfg.updates; if !s.on_its_way() { s.offer = false } }
     }
 }
 
@@ -440,8 +455,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
             .AddMore => s.add_more = !s.add_more
             .Players => s.show_players = !s.show_players
         }
-        .Flip(f) => { s.flip(f); if f != .Login { s.changed(mut cmds) } }
-        .Choose(p, i) => { s.choose(p, i); if p != .Edge { s.changed(mut cmds) } }
+        .Flip(f) => { s.flip(f); if f != .Login { s.changed() } }
+        .Choose(p, i) => { s.choose(p, i); if p != .Edge { s.changed() } }
         .Turn(d, x) => {
             let e = s.chosen()
             match d {
@@ -451,11 +466,16 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
                 .Spacing => s.cfg.spacing = x
             }
             s.put(e)
-            s.changed(mut cmds)
+            s.changed()
         }
         .CloseMain => {
-            if s.tour.on() { s.end_tour(); s.changed(mut cmds) }
-            s.main_open = false; s.finger = .None; s.watch() }
+            if s.tour.on() { s.end_tour(); s.changed() }
+            s.main_open = false
+            s.finger = .None
+            // Seen and left alone: it asks again the next time Eave opens. One on its way moves to the card.
+            if s.on_its_way() { s.offer_update() } else { s.offer = false }
+            s.watch()
+        }
         .Quit => {
             Mac.hold(0, 0.0, 0.0)
             if s.saving { save(s.dir, s.cfg) ?? () }
@@ -467,12 +487,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
         .AddOwn => Mac.pick_app(2)
         .PickCorner(i) => { s.corner = .Some(i); s.draft = "" }
         .CornerApp => if s.corner is .Some(i) { Mac.pick_app(CORNER_TAG + i.to_u32()) }
-        .CornerSystem(n) => if s.corner is .Some(i) { s.set_corner(i, .System, SYSTEM[n].name, SYSTEM[n].key); s.changed(mut cmds) }
+        .CornerSystem(n) => if s.corner is .Some(i) { s.set_corner(i, .System, SYSTEM[n].name, SYSTEM[n].key); s.changed() }
         .CornerShortcut => if s.corner is .Some(i) {
             let name = s.draft.trim().clone()
-            if !name.is_empty() { s.set_corner(i, .Shortcut, name, name); s.draft = ""; s.changed(mut cmds) }
+            if !name.is_empty() { s.set_corner(i, .Shortcut, name, name); s.draft = ""; s.changed() }
         }
-        .CornerNone => if s.corner is .Some(i) { s.set_corner(i, .App, "", ""); s.changed(mut cmds) }
+        .CornerNone => if s.corner is .Some(i) { s.set_corner(i, .App, "", ""); s.changed() }
         .RemoveOwn => {
             let kept: Vec<AppEdges> = []
             for a in s.cfg.apps { if a.id != s.view { kept.push(a.clone()) } }
@@ -480,46 +500,54 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
             s.view = ""
             s.now = ""
             Mac.fit(win_height(s))
-            s.changed(mut cmds)
+            s.changed()
         }
-        .AddSystem(i) => { s.add_item(.System, SYSTEM[i].name, SYSTEM[i].key); s.changed(mut cmds) }
+        .AddSystem(i) => { s.add_item(.System, SYSTEM[i].name, SYSTEM[i].key); s.changed() }
         .Draft(t) => s.draft = t
         .AddShortcut => {
             let name = s.draft.trim().clone()
             if !name.is_empty() {
                 s.add_item(.Shortcut, name, name)
                 s.draft = ""
-                s.changed(mut cmds)
+                s.changed()
             }
         }
         .RemoveItem(id) => {
             let kept: Vec<Item> = []
             for it in s.cfg.items { if it.id != id { kept.push(it.clone()) } }
             s.cfg.items = move kept
-            s.changed(mut cmds)
+            s.changed()
         }
         .RemovePlayer(i) => {
             let kept: Vec<Player> = []
             for j in 0..s.cfg.players.len() { if j != i { kept.push(s.cfg.players[j].clone()) } }
             s.cfg.players = move kept
-            s.changed(mut cmds)
+            s.changed()
         }
-        .Shift(id, down) => { move_item(mut s.cfg, id, down); s.changed(mut cmds) }
+        .Shift(id, down) => { move_item(mut s.cfg, id, down); s.changed() }
         .Edit(id) => s.editing = .Some(id)
         .Rename(t) => {
             if s.editing is .Some(id) {
                 for i in 0..s.cfg.items.len() { if s.cfg.items[i].id == id { s.cfg.items[i].name = t.clone() } }
-                s.changed(mut cmds)
+                s.changed()
             }
         }
         .DoneEdit => s.editing = .None
-        .RestoreItems => { s.cfg.items = default_items(); s.editing = .None; s.changed(mut cmds) }
-        .ResetAll => if s.sure { s.sure = false; s.drop_slide(); s.cfg = Settings { toured: true, ..Settings.fresh() }; s.view = ""; s.now = ""; s.changed(mut cmds) } else { s.sure = true }
+        .RestoreItems => { s.cfg.items = default_items(); s.editing = .None; s.changed() }
+        .ResetAll => if s.sure { s.sure = false; s.drop_slide(); s.cfg = Settings { toured: true, ..Settings.fresh() }; s.view = ""; s.now = ""; s.changed() } else { s.sure = true }
         .Allow => Mac.ask()
         .TourStart => s.start_tour()
-        .TourGo(forward) => { s.tour_go(forward); if !s.tour.on() { s.changed(mut cmds) } }
-        .TourEnd => { s.end_tour(); s.changed(mut cmds) }
+        .TourGo(forward) => { s.tour_go(forward); if !s.tour.on() { s.changed() } }
+        .TourEnd => { s.end_tour(); s.changed() }
         .Tick => s.tour.t += 1.0 / 60.0
         .CopySupport => { Mac.copy(std.bytes.of_str(s.support())); s.note = "Copied." }
+        .CheckNow => { s.news = .Asking; Mac.check() }
+        .UpdateNow => s.fetch_update()
+        .UpdateLater => { s.offer = false; s.cfg.passed = s.newest.clone(); Mac.fit(win_height(s)); s.changed() }
+        .Reopen => {
+            // The new one reads the settings as it starts.
+            if s.saving { s.saving = false; save(s.dir, s.cfg) ?? () }
+            Mac.reopen()
+        }
     }
 }

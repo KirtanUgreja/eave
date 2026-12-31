@@ -1,49 +1,126 @@
-/// Colours and the small set of controls the screens share. All take the user's accent.
+/// Colours and the small set of controls the screens share.
+///
+/// One rule holds it together: surfaces are plain graphite or aluminium, and colour is light. What is
+/// coloured is lit: an edge, a switch that is on, how far a slider is pushed, the choice that was made.
 namespace eave
 
 /// Glass is kept to the window's backdrop and its top bar. What you read sits on nearly solid cards.
 @derive(Copy) pub struct Look {
     pub dark: bool
     pub card: ui.Color
+    /// The hairline round a card, and the one between its rows.
+    pub rim: ui.Color
     pub line: ui.Color
     /// Something to press, and the chosen part of it.
     pub control: ui.Color
     pub hover: ui.Color
     pub raised: ui.Color
+    /// The groove a slider or a switch moves in.
+    pub track: ui.Color
+    /// Where you type: sunk below the card, with an outline that can be seen.
+    pub well: ui.Color
+    pub outline: ui.Color
     pub text: ui.Color
     pub muted: ui.Color
+    /// The trackpad itself, and the keys in its corners.
+    pub plate: ui.Color
+    pub key: ui.Color
     pub accent: ui.Color
+    /// Every action has a light of its own, instead of sharing the accent.
+    pub many: bool
 }
 
-fn rgb(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
+/// The light an action gives off: its bright end, its deep end, and one flat tone for small marks.
+@derive(Copy) pub struct Light { pub bright: ui.Color, pub deep: ui.Color, pub tone: ui.Color }
 
-/// White text on any of these has a contrast of at least 4.5 to 1.
+pub fn rgb(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
+
+/// Four lights of one evening, in the order of `action_ix`. The first is the app icon's own, and the
+/// others follow it round the colour wheel in equal steps, from the sun to the sky after it.
+/// Each has a bright end, a deep end, a tone for dark cards and one for white cards.
+const LIGHTS: [[u32; 4]; 4] = [
+    [0xff9a5a, 0xee2f6b, 0xfe5f7e, 0xd52256],
+    [0xfade5c, 0xf89421, 0xfcb442, 0xb57200],
+    [0xf0a3dc, 0x8d52db, 0xc88cf7, 0x8644c1],
+    [0x8fd3fa, 0x3a7be0, 0x56b2fd, 0x136dbf],
+]
+
+/// One colour for everything, by its place in the settings. Place 0 is a light for each action, 6
+/// follows macOS and 7 is the first of these again, on its own.
 pub const ACCENTS: [u32; 6] = [0xd62a56, 0x257a4c, 0x5661d6, 0xa65f0c, 0x8d45c4, 0x65666c]
-pub const ACCENT_NAMES: [str; 7] = ["Ember", "Green", "Indigo", "Amber", "Violet", "Graphite", "Same as macOS"]
+pub const ACCENT_NAMES: [str; 8] = ["One for each action", "Green", "Indigo", "Amber", "Violet", "Graphite", "Same as macOS", "Ember"]
+/// The order they are offered in.
+pub const ACCENT_ORDER: [u64; 8] = [0, 7, 1, 2, 3, 4, 5, 6]
+
+pub fn accent_rgb(ix: u64, sys_accent: u32) -> u32 { if ix == 6 { sys_accent } else if ix < 6 { ACCENTS[ix] } else { ACCENTS[0] } }
 
 pub fn look(s: Settings, sys_dark: bool, sys_accent: u32) -> Look {
     let dark = if s.theme == 0 { sys_dark } else { s.theme == 2 }
-    let accent = rgb(if s.accent < 6 { ACCENTS[s.accent] } else { sys_accent })
+    let accent = rgb(accent_rgb(s.accent, sys_accent))
+    let many = s.accent == 0
     if dark {
         Look {
-            dark, accent, card: rgb(0x2b2930).with_alpha(0.9), line: rgb(0x47434f), control: rgb(0x403d47), hover: rgb(0x4d4955)
-            raised: rgb(0x66616f), text: rgb(0xf4f2f6), muted: rgb(0xb9b5c0)
+            dark, accent, many, card: rgb(0x242428).with_alpha(0.93), rim: rgb(0x3d3d43), line: rgb(0x37373d)
+            control: rgb(0x38383e), hover: rgb(0x45454c), raised: rgb(0x5d5d66), track: rgb(0x505058)
+            well: rgb(0x18181a), outline: rgb(0x70707a)
+            text: rgb(0xf4f4f6), muted: rgb(0xb2b2ba), plate: rgb(0x2b2b2f), key: rgb(0x3a3a40)
         }
     } else {
         Look {
-            dark, accent, card: rgb(0xffffff).with_alpha(0.9), line: rgb(0xd9d6de), control: rgb(0xe8e6ec), hover: rgb(0xdddae3)
-            raised: rgb(0xffffff), text: rgb(0x1d1a21), muted: rgb(0x5c5763)
+            dark, accent, many, card: rgb(0xffffff).with_alpha(0.93), rim: rgb(0xdcdee3), line: rgb(0xe7e8ec)
+            control: rgb(0xe9ebee), hover: rgb(0xdcdfe4), raised: rgb(0xffffff), track: rgb(0xbfc3cb)
+            well: rgb(0xffffff), outline: rgb(0x8b8f99)
+            text: rgb(0x1a1b1e), muted: rgb(0x55575e), plate: rgb(0xfbfbfc), key: rgb(0xe9ebee)
         }
     }
 }
 
-/// The native Liquid Glass a window sits on, tinted enough to keep text on it readable.
+/// `c`, moved towards white on dark cards and black on white ones until a small mark in it stands out,
+/// on a button as well: the limits are three times as bright, or as dark, as `Look.control`.
+fn stand_out(c: ui.Color, dark: bool) -> ui.Color {
+    let out = c
+    for _i in 0..12u64 {
+        let bright = 0.2126 * out.r + 0.7152 * out.g + 0.0722 * out.b
+        if if dark { bright >= 0.225 } else { bright <= 0.24 } { return out }
+        out = ui.Color.mix_srgb(out, rgb(if dark { 0xffffff } else { 0x000000 }), 0.1)
+    }
+    out
+}
+
+/// The light of an action, by `action_ix`: its own, or the accent's when one colour is used for all.
+pub fn Look.light(l: Look, action: u64) -> Light {
+    if l.many {
+        let c = LIGHTS[std.num.min(action, 3)]
+        return Light { bright: rgb(c[0]), deep: rgb(c[1]), tone: rgb(if l.dark { c[2] } else { c[3] }) }
+    }
+    Light { bright: ui.Color.mix_srgb(l.accent, rgb(0xffffff), 0.4), deep: l.accent, tone: stand_out(l.accent, l.dark) }
+}
+
+/// The mark that shows where your finger is.
+pub fn Look.finger(l: Look) -> ui.Color { rgb(if l.dark { 0xffffff } else { 0x3a3c42 }) }
+
+/// The light of what belongs to no action: the first one, which is also the icon's.
+pub fn Look.glow(l: Look) -> Light { l.light(0) }
+
+/// What an edge looks like while it is off or Eave is paused.
+pub fn Look.unlit(l: Look) -> Light {
+    Light { bright: ui.Color.mix_srgb(l.plate, l.muted, 0.55), deep: ui.Color.mix_srgb(l.plate, l.muted, 0.42), tone: l.muted }
+}
+
+/// Quiet text on the glass itself, where the wallpaper comes through: stronger than the cards' small text.
+pub fn Look.on_glass(l: Look) -> ui.Color { ui.Color.mix_srgb(l.muted, l.text, 0.35) }
+
+/// The native Liquid Glass a window sits on. `Look.veil` goes over it.
 pub fn backdrop(dark: bool, radius: f32) -> ui.GlassKnobs {
     ui.GlassKnobs {
-        glass_opacity: 1.0, frost_opacity: 0.0, tint_alpha: if dark { 0.6 } else { 0.55 }, corner_radius: radius
-        tint_rgb: if dark { 0x1c1a20 } else { 0xf3f1f6 }, style: .Regular, appearance: if dark { .Dark } else { .Light }
+        glass_opacity: 1.0, frost_opacity: 0.0, tint_alpha: 0.0, corner_radius: radius
+        tint_rgb: 0, style: .Regular, appearance: if dark { .Dark } else { .Light }
     }
 }
+
+/// Laid over the whole of the glass. The glass takes on the brightness of what is behind the window, and its
+/// own tint hardly changes that: over a white page, dark glass is a middle grey that swallows light text.
+pub fn Look.veil(l: Look) -> ui.Color { if l.dark { rgb(0x161618).with_alpha(0.8) } else { rgb(0xf1f2f4).with_alpha(0.72) } }
 
 pub fn fixed(pt: f32) -> ui.Sizing { ui.Sizing.Fixed { pt } }
 
@@ -59,9 +136,9 @@ pub fn symbol(mut v: ui.View<Msg>, key: str, name: str, pt: f32, color: ui.Color
 }
 
 pub fn heading(mut v: ui.View<Msg>, l: Look, title: str, detail: str) {
-    let big = ink(mut v, 20.0, ui.FACE_BOLD, l.text)
-    let small = ink(mut v, 13.0, ui.FACE_REGULAR, l.muted)
-    v.col("heading", ui.Box { gap: 4.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v =>
+    let big = ink(mut v, 22.0, ui.FACE_BOLD, l.text)
+    let small = ink(mut v, 13.0, ui.FACE_REGULAR, l.on_glass())
+    v.col("heading", ui.Box { gap: 3.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v =>
         v.text("title", title, big)
         v.describe_heading()
         v.text("detail", detail, small)
@@ -71,14 +148,14 @@ pub fn heading(mut v: ui.View<Msg>, l: Look, title: str, detail: str) {
 pub fn section(mut v: ui.View<Msg>, l: Look, key: str, title: str) {
     let st = v.style(ui.Style {
         font: whole(ui.Font.sized(13.0, ui.FACE_SEMIBOLD)), color: .Some(l.text)
-        pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 }
+        pad: ui.Insets { left: 0.0, top: 14.0, right: 0.0, bottom: 0.0 }
     })
     v.text(key, title, st)
     v.describe_heading()
 }
 
 pub fn card(mut v: ui.View<Msg>, l: Look, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let st = v.style(ui.Style { bg: .Some(l.card), radius: 14.0, corners: .Squircle, pad: ui.Insets.xy(16.0, 5.0), border_w: 1.0, border: .Some(l.line) })
+    let st = v.style(ui.Style { bg: .Some(l.card), radius: 16.0, corners: .Squircle, pad: ui.Insets.xy(16.0, 5.0), border_w: 1.0, border: .Some(l.rim) })
     v.col(key, ui.Box { style: st }) { mut v => body(mut v) }
 }
 
@@ -100,18 +177,24 @@ pub fn row(mut v: ui.View<Msg>, l: Look, key: str, title: str, detail: str, cont
     }
 }
 
+/// The white part of a switch or a slider that moves. On a white card it needs an outline to be seen.
+fn knob(l: Look) -> ui.Style {
+    ui.Style {
+        bg: .Some(rgb(0xffffff)), corners: .Capsule, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: if l.dark { 0.35 } else { 0.28 }
+        border_w: if l.dark { 0.0 } else { 0.5 }, border: .Some(l.outline)
+    }
+}
+
 pub fn switch(mut v: ui.View<Msg>, l: Look, key: str, label: str, on: bool, move msg: Msg) {
-    let x = v.spring(key, if on { 1.0 } else { 0.0 }, motion.SNAP)
-    let track = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(l.control, l.accent, ui.clamp01(x))), corners: .Capsule })
-    let thumb = v.style(ui.Style {
-        bg: .Some(rgb(0xffffff)), corners: .Capsule, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.2
-    })
-    v.row(key, ui.Box { w: fixed(38.0), h: fixed(22.0), align: .Center, style: track }) { mut v =>
+    let x = ui.clamp01(v.spring(key, if on { 1.0 } else { 0.0 }, motion.SNAP))
+    let track = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(l.track, l.accent, x)), corners: .Capsule })
+    let thumb = v.style(knob(l))
+    v.row(key, ui.Box { w: fixed(42.0), h: fixed(22.0), align: .Center, style: track }) { mut v =>
         v.on_click(move msg)
         v.describe_label(label)
         v.describe_switch(on)
-        v.spacer("lead", fixed(2.0 + 16.0 * ui.clamp01(x)), fixed(18.0))
-        v.rect("thumb", ui.Box { w: fixed(18.0), h: fixed(18.0), style: thumb })
+        v.spacer("lead", fixed(2.0 + 14.0 * x), fixed(18.0))
+        v.rect("thumb", ui.Box { w: fixed(24.0), h: fixed(18.0), style: thumb })
     }
 }
 
@@ -122,11 +205,11 @@ pub fn segments(mut v: ui.View<Msg>, l: Look, key: str, labels: [str], chosen: u
     let shell = v.style(ui.Style { bg: .Some(l.control), corners: .Capsule })
     let pill = v.style(ui.Style {
         bg: .Some(l.raised), corners: .Capsule
-        shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: if l.dark { 0.0 } else { 0.12 }
+        shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: if l.dark { 0.25 } else { 0.14 }
     })
     let base = ui.Style {
         bg: .Some(ui.Color.clear()), corners: .Capsule, font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center)
-        color: .Some(l.muted), pad: ui.Insets.xy(4.0, 5.0)
+        color: .Some(l.muted), hover_color: .Some(l.text), pad: ui.Insets.xy(4.0, 5.0)
     }
     let off = v.style(base)
     let on = v.style(ui.Style { color: .Some(l.text), ..base })
@@ -144,16 +227,41 @@ pub fn segments(mut v: ui.View<Msg>, l: Look, key: str, labels: [str], chosen: u
     }
 }
 
-/// A visible border for a text field, which has none of its own.
-pub fn framed(mut v: ui.View<Msg>, l: Look, body: |mut ui.View<Msg>| -> ()) {
-    let st = v.style(ui.Style { bg: .Some(l.raised_track()), radius: 7.0, border_w: 1.0, border: .Some(l.raised_track()), clip_children: true })
-    v.row("frame", ui.Box { w: .Hug, style: st }) { mut v => body(mut v) }
+/// A named thing to press, `w` by `h`. If it is one of a few to choose from, `chosen` says whether it is
+/// the one, which is lit in `glow`, and so is its icon.
+pub fn tile(mut v: ui.View<Msg>, l: Look, i: u64, w: f32, h: f32, name: str, icon: str, mark: ui.Color, glow: ui.Color, chosen: Option<bool>, label: str, move msg: Msg) {
+    let on = chosen ?? false
+    let base = if l.dark { rgb(0x242428) } else { rgb(0xffffff) }
+    let lit = ui.Color.mix_srgb(base, glow, if l.dark { 0.22 } else { 0.1 })
+    let st = v.style(ui.Style {
+        bg: .Some(if on { lit } else { l.control }), hover_bg: .Some(if on { lit } else { l.hover }), radius: 10.0, corners: .Squircle
+        border_w: if on { 1.5 } else { 0.0 }, border: .Some(glow), animate: true
+    })
+    let words = ink(mut v, 12.5, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, l.text)
+    v.row_ix(i, ui.Box { w: fixed(w), h: fixed(h), align: .Center, justify: .Center, gap: 5.0, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        if chosen is .Some(_) { v.describe_radio(on) }
+        symbol(mut v, "icon", icon, 13.0, if on { glow } else { mark })
+        v.text("name", name, words)
+    }
+}
+
+pub fn field(mut v: ui.View<Msg>, l: Look, key: str, label: str, value: str, width: f32, send: |move str| -> Msg) {
+    let frame = v.style(ui.Style { bg: .Some(l.well), radius: 8.0, corners: .Squircle, border_w: 1.0, border: .Some(l.outline), clip_children: true })
+    let words = v.style(ui.Style {
+        bg: .Some(l.well), hover_bg: .Some(l.well), pressed_bg: .Some(l.well), font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+        color: .Some(if value.is_empty() { l.muted } else { l.text }), caret_ink: .Some(l.text), pad: ui.Insets.xy(9.0, 0.0)
+    })
+    v.row("frame", ui.Box { w: .Hug, style: frame }) { mut v =>
+        v.field(key, label, value, ui.FieldSpec { w: fixed(width), h: fixed(28.0), style: words }) { move t => send(move t) }
+    }
 }
 
 /// A quiet row that shows or hides what follows it.
 pub fn fold(mut v: ui.View<Msg>, l: Look, key: str, title: str, open: bool, move msg: Msg) {
-    let words = ink(mut v, 13.0, ui.FACE_MEDIUM, l.muted)
-    v.row(key, ui.Box { h: fixed(36.0), align: .Center }) { mut v =>
+    let words = ink(mut v, 13.0, ui.FACE_REGULAR, l.text)
+    v.row(key, ui.Box { h: fixed(38.0), align: .Center }) { mut v =>
         v.on_click(move msg)
         v.describe_label(title)
         v.describe(if open { ui.EXPANDED } else { 0u8 }, "")
@@ -163,11 +271,28 @@ pub fn fold(mut v: ui.View<Msg>, l: Look, key: str, title: str, open: bool, move
     }
 }
 
+/// A button. The one to press next is in the text's own colour, so no accent can make it hard to read.
 pub fn button(mut v: ui.View<Msg>, l: Look, key: str, label: str, primary: bool, move msg: Msg) {
+    let paper = if l.dark { rgb(0x1a1b1e) } else { rgb(0xffffff) }
     let st = v.style(ui.Style {
-        bg: .Some(if primary { l.accent } else { l.control }), hover_bg: .Some(if primary { l.accent } else { l.hover })
-        border_w: 1.0, border: .Some(if primary { l.accent } else { l.line })
-        color: .Some(if primary { rgb(0xffffff) } else { l.text })
+        bg: .Some(if primary { l.text } else { l.control }), hover_bg: .Some(if primary { ui.Color.mix_srgb(l.text, paper, 0.16) } else { l.hover })
+        color: .Some(if primary { paper } else { l.text })
+        font: ui.Font.aligned(12.5, if primary { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center), corners: .Capsule, pad: ui.Insets.xy(14.0, 6.0)
+    })
+    v.button_box(key, label, .Hug, fixed(28.0), st, move msg)
+}
+
+/// A groove in the glass, for what is not chosen.
+pub fn Look.shade(l: Look) -> ui.Color { if l.dark { rgb(0xffffff).with_alpha(0.03) } else { rgb(0x1a1b1e).with_alpha(0.09) } }
+
+/// What can be pressed on the glass itself: it lets some of the wallpaper through, as the glass does.
+pub fn Look.pane(l: Look) -> ui.Color { rgb(0xffffff).with_alpha(if l.dark { 0.045 } else { 0.72 }) }
+pub fn Look.pane_hover(l: Look) -> ui.Color { rgb(0xffffff).with_alpha(if l.dark { 0.085 } else { 1.0 }) }
+
+/// A button on the glass, outside any card.
+pub fn glass_button(mut v: ui.View<Msg>, l: Look, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(l.pane()), hover_bg: .Some(l.pane_hover()), color: .Some(l.text)
         font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center), corners: .Capsule, pad: ui.Insets.xy(14.0, 6.0)
     })
     v.button_box(key, label, .Hug, fixed(28.0), st, move msg)
@@ -178,47 +303,47 @@ fn snap(x: f32, lo: f32, hi: f32, step: f32) -> f32 {
     if y < lo { lo } else if y > hi { hi } else { y }
 }
 
-fn Look.raised_track(l: Look) -> ui.Color { if l.dark { l.raised } else { rgb(0xcfcbd6) } }
+/// How wide the control at the right end of an option's row is, so that they all line up.
+pub const CONTROL_W: f32 = 330.0
 
 /// A titled slider whose two ends say what they mean.
-pub fn slide_row(mut v: ui.View<Msg>, l: Look, key: str, title: str, low: str, high: str, value: f32, lo: f32, hi: f32, step: f32, send: |f32| -> Msg) {
-    let left = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right), color: .Some(l.muted) })
-    let right = ink(mut v, 12.0, ui.FACE_REGULAR, l.muted)
+pub fn slide_row(mut v: ui.View<Msg>, l: Look, key: str, title: str, low: str, high: str, value: f32, lo: f32, hi: f32, step: f32, light: Light, send: |f32| -> Msg) {
+    let side = ui.Style { font: whole(ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right)), color: .Some(l.muted) }
+    let words = v.style(side)
     row(mut v, l, key, title, "") { mut v =>
-        v.text_box("low", low, fixed(56.0), .Hug, left)
-        slider(mut v, l, "slider", title, value, lo, hi, step, 210.0, send)
-        v.text_box("high", high, fixed(48.0), .Hug, right)
+        v.row("slide", ui.Box { w: fixed(CONTROL_W), align: .Center, gap: 10.0 }) { mut v =>
+            v.text_box("low", low, fixed(48.0), .Hug, words)
+            slider(mut v, l, "slider", title, value, lo, hi, step, CONTROL_W - 48.0 - 34.0 - 20.0, light, send)
+            v.text_box("high", high, fixed(34.0), .Hug, words)
+        }
     }
 }
 
-pub fn slider(mut v: ui.View<Msg>, l: Look, key: str, label: str, value: f32, lo: f32, hi: f32, step: f32, width: f32, send: |f32| -> Msg) {
-    let knob: f32 = 16.0
-    let travel = width - knob
+pub fn slider(mut v: ui.View<Msg>, l: Look, key: str, label: str, value: f32, lo: f32, hi: f32, step: f32, width: f32, light: Light, send: |f32| -> Msg) {
+    let grip: f32 = 24.0
+    let travel = width - grip
     let at = travel * ui.clamp01((value - lo) / (hi - lo))
-    let track = v.style(ui.Style { bg: .Some(l.raised_track()), corners: .Capsule })
-    let fill = v.style(ui.Style { bg: .Some(l.accent), corners: .Capsule })
+    let track = v.style(ui.Style { bg: .Some(l.track), corners: .Capsule })
+    let fill = v.style(ui.Style { gradient: .Some(ui.Gradient { from: light.deep, to: light.bright }), corners: .Capsule })
     let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-    let thumb = v.style(ui.Style {
-        bg: .Some(rgb(0xffffff)), corners: .Circle, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.3
-        border_w: 1.0, border: .Some(rgb(0x1d1a21).with_alpha(0.3))
-    })
+    let thumb = v.style(knob(l))
     v.stack(key, ui.Box { w: fixed(width), h: fixed(20.0) }) { mut v =>
         v.row("track_row", ui.Box { h: .Fill, align: .Center }) { mut v =>
-            v.stack("track", ui.Box { h: fixed(4.0) }) { mut v =>
-                v.rect("all", ui.Box { h: fixed(4.0), style: track })
-                v.rect("fill", ui.Box { w: fixed(at + knob * 0.5), h: fixed(4.0), style: fill })
+            v.stack("track", ui.Box { h: fixed(5.0) }) { mut v =>
+                v.rect("all", ui.Box { h: fixed(5.0), style: track })
+                v.rect("fill", ui.Box { w: fixed(at + grip * 0.5), h: fixed(5.0), style: fill })
             }
         }
         v.row("thumb_row", ui.Box { h: .Fill, align: .Center }) { mut v =>
             v.spacer("lead", fixed(at), .Fill)
-            v.rect("thumb", ui.Box { w: fixed(knob), h: fixed(knob), style: thumb })
+            v.rect("thumb", ui.Box { w: fixed(grip), h: fixed(16.0), style: thumb })
         }
         v.button_box("hit", "", .Fill, .Fill, clear, send(snap(value + step, lo, hi, step)))
         v.describe_label(label)
         v.describe_range(value, lo, hi, true, true)
         v.on_drag() { ev =>
             if ev.kind is .Cancel { Option<Msg>.None } else {
-                let next = snap(lo + (hi - lo) * ui.clamp01((ev.x - ev.rect.x - knob * 0.5) / travel), lo, hi, step)
+                let next = snap(lo + (hi - lo) * ui.clamp01((ev.x - ev.rect.x - grip * 0.5) / travel), lo, hi, step)
                 if next == value { Option<Msg>.None } else { Option<Msg>.Some(send(next)) }
             }
         }

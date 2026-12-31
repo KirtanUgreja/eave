@@ -1,0 +1,138 @@
+/// The trackpad seen from above: a plain plate, a bar along each edge that can light up, and a key in
+/// each corner. The Edges page and the tour both draw it, at their own sizes.
+namespace eave
+
+/// The size of the picture, the reach of its corner keys, and the curve of the plate.
+@derive(Copy) pub struct Pad { pub w: f32, pub h: f32, pub key: f32, pub r: f32 }
+
+/// The space round every bar and key.
+pub const SEAM: f32 = 4.0
+
+/// A place on a stack, measured from its top left.
+pub fn place(mut v: ui.View<Msg>, key: str, n: u64, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.col_at(key, n, ui.Box { h: .Fill, pad: ui.Insets { left: std.num.max(x, 0.0), top: std.num.max(y, 0.0), right: 0.0, bottom: 0.0 } }) { mut v => body(mut v) }
+}
+
+/// A shape at a place on a stack.
+pub fn place_shape(mut v: ui.View<Msg>, key: str, n: u64, x: f32, y: f32, w: f32, h: f32, st: ui.Style) {
+    let style = v.style(st)
+    place(mut v, key, n, x, y) { mut v => v.rect("shape", ui.Box { w: fixed(w), h: fixed(h), style }) }
+}
+
+pub fn plate_style(l: Look, p: Pad) -> ui.Style {
+    ui.Style {
+        bg: .Some(l.plate), radius: p.r, border_w: 1.0, border: .Some(l.rim), clip_children: true
+        shadow_blur: 26.0, shadow_dy: 10.0, shadow_alpha: if l.dark { 0.34 } else { 0.1 }
+    }
+}
+
+/// Where the bar of edge `i` goes when a slide counts up to `thick` points in: x, y, width, height.
+/// It runs between the corner keys, or on beside them once it is wider than they are.
+pub fn bar_at(p: Pad, i: u64, thick: f32) -> (f32, f32, f32, f32) {
+    let from = if thick > p.key { SEAM } else { p.key + SEAM * 0.5 }
+    let deep = std.num.max(thick - SEAM, 3.0)
+    match i {
+        0 => (SEAM, from, deep, p.h - from * 2.0)
+        1 => (p.w - SEAM - deep, from, deep, p.h - from * 2.0)
+        2 => (from, SEAM, p.w - from * 2.0, deep)
+        _ => (from, p.h - SEAM - deep, p.w - from * 2.0, deep)
+    }
+}
+
+/// The curve of a bar's ends.
+pub fn bar_curve(thick: f32) -> f32 { std.num.min(9.0, std.num.max(thick - SEAM, 3.0) * 0.5) }
+
+/// A bar while it is dark: the trackpad with a hint of the light it would give.
+pub fn dim(l: Look, light: Light, by: f32) -> ui.Color { ui.Color.mix_srgb(l.plate, if l.dark { light.tone } else { light.deep }, by) }
+
+/// The light along edge `i`, brightest at the end a slide goes towards.
+pub fn light_run(light: Light, i: u64, reversed: bool) -> ui.Gradient {
+    // It is drawn from the top or the left, and a slide goes up or to the right unless reversed.
+    let bright_first = (i < 2) != reversed
+    ui.Gradient { from: if bright_first { light.bright } else { light.deep }, to: if bright_first { light.deep } else { light.bright }, vertical: i < 2 }
+}
+
+const ACROSS: u64 = 10
+const INWARD: u64 = 6
+
+/// Light falling inward from a lit bar: strongest beside its middle, and gone before the far side.
+pub fn spill(mut v: ui.View<Msg>, p: Pad, i: u64, thick: f32, light: Light, strength: f32) {
+    if strength <= 0.01 { return }
+    let long = if i < 2 { p.h } else { p.w }
+    let reach = if i < 2 { p.w * 0.36 } else { p.h * 0.46 }
+    v.canvas_static(["spill_left", "spill_right", "spill_top", "spill_bottom"][i], ui.Size { w: p.w, h: p.h }) { mut c =>
+        // A net of points, along the edge and then inward. The first row is the rim of the plate, under the bar, and the
+        // sides and the last row are clear, so the light neither starts nor ends in a line.
+        let at = [ui.canvas.Pt.new(0.0, 0.0); 77]
+        let shade = [ui.Color.clear(); 77]
+        for a in 0..=ACROSS {
+            for d in 0..=INWARD {
+                let k = a.to_f32() / ACROSS.to_f32()
+                let left = if d == 0 { 1.0 } else { 1.0 - (d - 1).to_f32() / (INWARD - 1).to_f32() }
+                let x = long * k
+                let y = if d == 0 { 0.0 } else { thick + reach * (1.0 - left) }
+                let n = a * (INWARD + 1) + d
+                at[n] = match i { 0 => ui.canvas.Pt.new(y, x), 1 => ui.canvas.Pt.new(p.w - y, x), 2 => ui.canvas.Pt.new(x, y), _ => ui.canvas.Pt.new(x, p.h - y) }
+                shade[n] = light.tone.with_alpha(strength * 4.0 * k * (1.0 - k) * left * left)
+            }
+        }
+        for a in 0..ACROSS {
+            for d in 0..INWARD {
+                let n = a * (INWARD + 1) + d
+                let m = n + INWARD + 1
+                c.tri(at[n], at[m], at[n + 1], shade[n], shade[m], shade[n + 1], 0)
+                c.tri(at[m], at[m + 1], at[n + 1], shade[m], shade[m + 1], shade[n + 1], 0)
+            }
+        }
+    }
+}
+
+/// Where the key of corner `i` goes, and its curves: the plate's own outside, a softer one inside.
+pub fn key_at(p: Pad, i: u64) -> (f32, f32) {
+    let far = p.key - SEAM * 0.5
+    (if i % 2 == 0 { SEAM } else { p.w - far }, if i < 2 { SEAM } else { p.h - far })
+}
+
+pub fn key_size(p: Pad) -> f32 { p.key - SEAM * 1.5 }
+
+pub fn key_curves(p: Pad, i: u64, grow: f32) -> ui.CornerRadii {
+    let out = p.r - SEAM + grow
+    let soft: f32 = 9.0 + grow
+    match i {
+        0 => ui.CornerRadii.new(out, soft, soft, soft), 1 => ui.CornerRadii.new(soft, out, soft, soft)
+        2 => ui.CornerRadii.new(soft, soft, soft, out), _ => ui.CornerRadii.new(soft, soft, out, soft)
+    }
+}
+
+/// Clears the plate round the key of corner `i`, for when a wide bar runs on beside it.
+pub fn key_bed(mut v: ui.View<Msg>, l: Look, p: Pad, i: u64) {
+    let at = key_at(p, i)
+    let d = key_size(p) + SEAM * 2.0
+    place_shape(mut v, "bed", i, at.0 - SEAM, at.1 - SEAM, d, d, ui.Style { bg: .Some(l.plate), radii: .Some(key_curves(p, i, SEAM)) })
+}
+
+/// A ring `d` across round a point. It may hang over the side of the picture, where the plate cuts it off.
+pub fn ring_at(mut v: ui.View<Msg>, key: str, p: Pad, x: f32, y: f32, d: f32, width: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: p.w, h: p.h }) { mut c =>
+        c.arc(ui.canvas.Pt.new(x, y), (d - width) * 0.5, 0.0, 6.2831855, ui.canvas.StrokeStyle { width, ink })
+    }
+}
+
+/// A fingertip on the picture, light on a dark plate and dark on a light one. `press` is how hard it taps, from 0 to 1.
+pub fn finger_at(mut v: ui.View<Msg>, l: Look, key: str, p: Pad, x: f32, y: f32, d: f32, alpha: f32, press: f32) {
+    let tip = l.finger()
+    v.stack(key, ui.Box { h: .Fill }) { mut v =>
+        // A ring as wide as its own radius is a full disc.
+        ring_at(mut v, "halo", p, x, y, d * 1.5, d * 0.75, tip.with_alpha(0.1 * alpha))
+        let size = d * (1.0 - 0.14 * press)
+        place_shape(mut v, "tip", 0, x - size * 0.5, y - size * 0.5, size, size, ui.Style {
+            bg: .Some(tip.with_alpha((0.4 + 0.42 * press) * alpha)), corners: .Circle, border_w: 2.0, border: .Some(tip.with_alpha(alpha))
+            shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.28 * alpha
+        })
+    }
+}
+
+/// Where a finger at `f`, in shares of the trackpad from its bottom left, is drawn so that all of it stays on the picture.
+pub fn finger_spot(p: Pad, f: (f32, f32), d: f32) -> (f32, f32) {
+    (d * 0.5 + ui.clamp01(f.0) * (p.w - d), d * 0.5 + (1.0 - ui.clamp01(f.1)) * (p.h - d))
+}

@@ -1,11 +1,13 @@
 // The macOS half of Eave: only what Blood cannot reach by itself.
 // Touch frames arrive on a private framework thread, go through a small ring, and wake the
 // Blood loop through a pipe. Everything else here runs on the main thread, except the event tap.
-// At rest nothing here runs: no timers, no listeners, and no trackpad while no edge needs it.
+// At rest nothing here runs: no listeners, no trackpad while no edge needs it, and one timer, which
+// rings once a day to look for a newer version.
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <IOKit/IOKitLib.h>
 #import <IOKit/hidsystem/ev_keymap.h>
+#import <Security/Security.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <dlfcn.h>
@@ -17,7 +19,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-enum { EV_FRAME = 1, EV_MENU = 2, EV_PICKED = 3, EV_LOOK = 4, EV_FOCUS = 5 };
+enum { EV_FRAME = 1, EV_MENU = 2, EV_PICKED = 3, EV_LOOK = 4, EV_FOCUS = 5, EV_NEWS = 6 };
 
 // Mirrors `eave.sys.Event`.
 typedef struct {
@@ -94,16 +96,19 @@ extern int sandbox_init(const char *profile, uint64_t flags, char **error);
 
 // Has macOS refuse this process any network use, any child process, and any write in the home folder
 // outside its own settings, for as long as it runs. It cannot be undone, not even by code that got in.
-static bool seal(const char *home_dir) {
-    char home[PATH_MAX];
+// An app kept in the home folder may also be written to, so that an update can take its place.
+static bool seal(const char *home_dir, const char *app_dir) {
+    char home[PATH_MAX], app[PATH_MAX];
     if (!home_dir || !realpath(home_dir, home) || strpbrk(home, "\"\\")) return false;
-    NSString *h = @(home);
+    NSString *h = @(home), *own = @"";
+    if (app_dir && realpath(app_dir, app) && !strpbrk(app, "\"\\") && [@(app) hasSuffix:@".app"])
+        own = [NSString stringWithFormat:@" (subpath \"%s\")", app];
     NSString *profile = [NSString stringWithFormat:@"(version 1)(allow default)"
         "(deny network-outbound (remote ip \"*:*\"))(deny network-inbound (local ip \"*:*\"))"
         "(deny network-bind (local ip \"*:*\"))(deny process-exec*)(deny process-fork)"
         "(deny file-write* (subpath \"%@\"))"
         "(allow file-write* (subpath \"%@/Library/Application Support/Eave\")"
-        " (subpath \"%@/Library/Caches\") (subpath \"%@/Library/Saved Application State\"))", h, h, h, h];
+        " (subpath \"%@/Library/Caches\") (subpath \"%@/Library/Saved Application State\")%@)", h, h, h, h, own];
     return sandbox_init(profile.UTF8String, 0, NULL) == 0;
 }
 
@@ -452,7 +457,7 @@ static void note_state(NSNotificationCenter *c, NSNotificationName name, bool *f
 
 int32_t eg_start(void) {
     if (g_pipe[0] >= 0) return g_pipe[0];
-    if (!seal(getenv("HOME"))) NSLog(@"Eave could not seal itself off from the network");
+    if (!seal(getenv("HOME"), NSBundle.mainBundle.bundlePath.fileSystemRepresentation)) NSLog(@"Eave could not seal itself off from the network");
     if (pipe(g_pipe) != 0) return -1;
     for (int i = 0; i < 2; i++) {
         fcntl(g_pipe[i], F_SETFL, O_NONBLOCK);
@@ -637,6 +642,156 @@ uint32_t eg_run_shortcut(const uint8_t *p, size_t n) {
     return c.URL && [NSWorkspace.sharedWorkspace openURL:c.URL];
 }
 
+// ---- a newer version ----------------------------------------------------------------------------------
+//
+// This process can never go online, so a small app inside this one does it (updates_mac.m). The two share
+// one folder: this one may leave a note there, the other leaves what it found and ends. Nothing in that
+// folder is believed until it is checked here.
+
+#define HELPER "io.github.kirtanugreja.eave.updates"
+// Only this project's certificate makes an app that macOS takes for this one. install.sh asks for the same.
+#define OURS @"identifier \"io.github.kirtanugreja.eave\" and certificate leaf = H\"9e5e5278e3bb525d8df7adde44db96e3adb0c33b\""
+
+// What an EV_NEWS says, in `touch`. Mirrors `State.heard`.
+enum { NEWS_CURRENT, NEWS_NEWER, NEWS_UNHEARD, NEWS_PLACED, NEWS_UNFETCHED, NEWS_REFUSED, NEWS_STUCK, NEWS_OLD_MACOS };
+
+static NSString *g_newest = @"";   // the version on GitHub, while it is newer than this one
+static bool g_out;                 // the helper is on an errand
+static dispatch_source_t g_look;   // rings when it is time to ask again; NULL while that is turned off
+static double g_retry = 15;
+
+static NSString *my_version(void) { return NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"]; }
+
+// Three numbers, such as 0.10.2, and nothing else.
+static bool is_version(NSString *v) {
+    return v.length && [v rangeOfString:@"^[0-9]{1,4}(\\.[0-9]{1,4}){2}$" options:NSRegularExpressionSearch].length == v.length;
+}
+
+static bool is_newer(NSString *a, NSString *b) {
+    return is_version(a) && is_version(b) && [a compare:b options:NSNumericSearch] == NSOrderedDescending;
+}
+
+// What is wrong with the app at `u`, or NEWS_PLACED if it may take this one's place: it is whole, signed as
+// `rule` asks, newer than `mine`, and able to run on this macOS.
+static uint32_t judge(NSURL *u, NSString *mine, NSString *rule) {
+    SecStaticCodeRef code = NULL;
+    SecRequirementRef signer = NULL;
+    bool ok = SecRequirementCreateWithString((__bridge CFStringRef)rule, kSecCSDefaultFlags, &signer) == errSecSuccess
+        && SecStaticCodeCreateWithPath((__bridge CFURLRef)u, kSecCSDefaultFlags, &code) == errSecSuccess
+        && SecStaticCodeCheckValidity(code, kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode, signer) == errSecSuccess;
+    if (code) CFRelease(code);
+    if (signer) CFRelease(signer);
+    if (!ok) return NEWS_REFUSED;
+    NSDictionary *about = [NSDictionary dictionaryWithContentsOfURL:[u URLByAppendingPathComponent:@"Contents/Info.plist"] error:nil];
+    NSArray<NSString *> *least = [about[@"LSMinimumSystemVersion"] componentsSeparatedByString:@"."];
+    NSOperatingSystemVersion os = {.majorVersion = least.firstObject.integerValue, .minorVersion = least.count > 1 ? least[1].integerValue : 0};
+    if (!is_newer(about[@"CFBundleShortVersionString"], mine)) return NEWS_REFUSED;
+    return [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:os] ? NEWS_PLACED : NEWS_OLD_MACOS;
+}
+
+// Puts the app at `there` in the place of the one at `here`. What is checked is a copy, and the copy is what
+// is used. The two change places in one step, so there is a whole app at `here` whatever happens.
+static uint32_t replace_app(NSURL *here, NSURL *there, NSString *mine, NSString *rule) {
+    NSFileManager *f = NSFileManager.defaultManager;
+    if (![f fileExistsAtPath:there.path]) return NEWS_UNFETCHED;
+    NSURL *room = [f URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:here create:YES error:nil];
+    if (!room) return NEWS_STUCK;
+    NSURL *copy = [room URLByAppendingPathComponent:here.lastPathComponent];
+    uint32_t said = NEWS_STUCK;
+    if ([f copyItemAtURL:there toURL:copy error:nil]) {
+        said = judge(copy, mine, rule);
+        if (said == NEWS_PLACED && renamex_np(copy.fileSystemRepresentation, here.fileSystemRepresentation, RENAME_SWAP) != 0) said = NEWS_STUCK;
+    }
+    [f removeItemAtURL:room error:nil];
+    return said;
+}
+
+// Starts the helper, and calls `back` with the shared folder once it has ended.
+static void send_helper(bool fetch, void (^back)(NSURL *box)) {
+    NSFileManager *f = NSFileManager.defaultManager;
+    NSURL *box = [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/" HELPER]];
+    [f removeItemAtURL:box error:nil];
+    [f createDirectoryAtURL:box withIntermediateDirectories:YES attributes:nil error:nil];
+    // macOS drops the arguments a sealed process gives an app it opens, so the errand is a note.
+    if (fetch) [NSData.data writeToURL:[box URLByAppendingPathComponent:@"fetch"] atomically:NO];
+    g_out = true;
+    void (^done)(void) = ^{
+        g_out = false;
+        back(box);
+        [f removeItemAtURL:box error:nil];
+    };
+    NSWorkspaceOpenConfiguration *c = [NSWorkspaceOpenConfiguration configuration];
+    c.activates = c.addsToRecentItems = c.promptsUserIfNeeded = NO;
+    c.createsNewApplicationInstance = YES;
+    NSURL *helper = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/Updates.app"];
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:helper configuration:c completionHandler:^(NSRunningApplication *a, NSError *e) {
+        (void)e;
+        // It may have ended by now, or never have started.
+        if (a.processIdentifier <= 0) { dispatch_async(dispatch_get_main_queue(), done); return; }
+        dispatch_source_t end = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)a.processIdentifier,
+            DISPATCH_PROC_EXIT, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(end, ^{ dispatch_source_cancel(end); done(); });
+        dispatch_resume(end);
+    }];
+}
+
+// By the clock on the wall, so that a day asleep is a day.
+static void look_in(double seconds) {
+    if (!g_look) return;
+    dispatch_source_set_timer(g_look, dispatch_walltime(NULL, (int64_t)(seconds * NSEC_PER_SEC)), DISPATCH_TIME_FOREVER,
+        (uint64_t)(seconds * NSEC_PER_SEC / 10));
+}
+
+// Asks GitHub for the newest version's number. An EV_NEWS follows.
+void eg_check(void) {
+    if (g_out) return;
+    send_helper(false, ^(NSURL *box) {
+        NSString *v = [NSString stringWithContentsOfURL:[box URLByAppendingPathComponent:@"newest"] encoding:NSUTF8StringEncoding error:nil];
+        bool heard = is_version(v);
+        // Offline, most likely: soon again, then less and less often, but at least every hour.
+        look_in(heard ? 24 * 3600 : g_retry);
+        g_retry = heard ? 15 : fmin(g_retry * 4, 3600);
+        if (heard) g_newest = is_newer(v, my_version()) ? v : @"";
+        push((EgEvent){.kind = EV_NEWS, .touch = !heard ? NEWS_UNHEARD : g_newest.length ? NEWS_NEWER : NEWS_CURRENT});
+    });
+}
+
+// Looks for a newer version now and once a day, or stops.
+void eg_updates(uint32_t on) {
+    if (!on == !g_look) return;
+    if (!on) { dispatch_source_cancel(g_look); g_look = NULL; return; }
+    g_look = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(g_look, ^{ eg_check(); });
+    look_in(2);
+    dispatch_resume(g_look);
+}
+
+uint32_t eg_newest(uint8_t *out, size_t cap) { return give(g_newest, out, cap); }
+
+// Fetches the newest version and puts it in this one's place. An EV_NEWS says how that went.
+void eg_update(void) {
+    if (g_out) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ eg_update(); });
+        return;
+    }
+    send_helper(true, ^(NSURL *box) {
+        push((EgEvent){.kind = EV_NEWS, .touch = replace_app(NSBundle.mainBundle.bundleURL, [box URLByAppendingPathComponent:@"Eave.app"], my_version(), OURS)});
+    });
+}
+
+// Opens the app now in this one's place, then quits this one.
+void eg_reopen(void) {
+    NSWorkspaceOpenConfiguration *c = [NSWorkspaceOpenConfiguration configuration];
+    c.createsNewApplicationInstance = YES;
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:NSBundle.mainBundle.bundleURL configuration:c completionHandler:^(NSRunningApplication *a, NSError *e) {
+        (void)a;
+        if (!e) push((EgEvent){.kind = EV_MENU, .touch = 3});
+    }];
+}
+
+// Where this app is, for its own icon.
+uint32_t eg_bundle(uint8_t *out, size_t cap) { return give(NSBundle.mainBundle.bundlePath, out, cap); }
+
 // ---- status item, permissions, login item -------------------------------------------------------------
 
 @interface EgMenu : NSObject
@@ -653,7 +808,7 @@ uint32_t eg_run_shortcut(const uint8_t *p, size_t n) {
 static NSStatusItem *g_item;
 static EgMenu *g_menu;
 
-// Menu tags: 1 settings, 2 gestures on or off, 3 quit, 4 guided tour.
+// Menu tags: 1 settings, 2 gestures on or off, 3 quit, 4 guided tour, 5 update.
 void eg_menu_bar(uint32_t shown, uint32_t active) {
     if (!g_menu) {
         g_menu = [EgMenu new];
@@ -673,12 +828,12 @@ void eg_menu_bar(uint32_t shown, uint32_t active) {
     if (!g_item) {
         g_item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
         NSMenu *m = [NSMenu new];
-        NSArray *titles = @[@"Settings…", @"Guided Tour", @"Gestures", @"Quit Eave"];
+        NSArray *titles = @[@"Update", @"Settings…", @"Guided Tour", @"Gestures", @"Quit Eave"];
         for (NSUInteger i = 0; i < titles.count; i++) {
-            if (i == 3) [m addItem:NSMenuItem.separatorItem];
-            NSMenuItem *it = [m addItemWithTitle:titles[i] action:@selector(pick:) keyEquivalent:@[@",", @"", @"", @"q"][i]];
+            if (i == 4) [m addItem:NSMenuItem.separatorItem];
+            NSMenuItem *it = [m addItemWithTitle:titles[i] action:@selector(pick:) keyEquivalent:@[@"", @",", @"", @"", @"q"][i]];
             it.target = g_menu;
-            it.tag = (NSInteger[]){1, 4, 2, 3}[i];
+            it.tag = (NSInteger[]){5, 1, 4, 2, 3}[i];
         }
         g_item.menu = m;
     }
@@ -707,6 +862,8 @@ void eg_menu_bar(uint32_t shown, uint32_t active) {
     g_item.button.image = im;
     g_item.button.appearsDisabled = !active;
     [g_item.menu itemWithTag:2].state = active ? NSControlStateValueOn : NSControlStateValueOff;
+    [g_item.menu itemWithTag:5].hidden = !g_newest.length;
+    [g_item.menu itemWithTag:5].title = [@"Update to Eave " stringByAppendingString:g_newest];
 }
 
 static NSWindow *settings_window(void) {
@@ -733,6 +890,12 @@ void eg_clear(void) {
     w.opaque = NO;
     w.backgroundColor = NSColor.clearColor;
     [w invalidateShadow];
+}
+
+// Keeps the card that offers an update off other apps' full-screen spaces. It can wait until you are back.
+void eg_card(void) {
+    for (NSWindow *w in NSApp.windows) if ([w.title isEqualToString:@"Eave update"])
+        w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
 }
 
 void eg_front(void) { [NSApp activateIgnoringOtherApps:YES]; }

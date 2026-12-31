@@ -1,0 +1,119 @@
+/// A newer version of Eave: what is known about it, and what offers it.
+///
+/// It is offered once. While the window is open the offer is at the top of its page, otherwise it is a
+/// small card in the corner of the screen, which never takes the keyboard. Put off, it waits in the menu
+/// and in Settings.
+namespace eave
+
+/// What GitHub said last, and how fetching the update went.
+@derive(Copy, Eq, Show) pub enum News { Unasked, Asking, Current, Newer, Unheard, Fetching, Placed, Unfetched, Refused, Stuck, OldMac }
+
+/// The app on disk is already the new one, or is about to be.
+fn State.on_its_way(s: State) -> bool { s.news == .Fetching || s.news == .Placed }
+
+/// Takes in an `EV_NEWS`. The numbers are `NEWS_…` in `edge_mac.m`.
+fn State.heard(mut s: State, said: u32, mut cmds: ui.Cmds<Msg>) needs { Mac } {
+    // The answer to a question asked before the update began.
+    if s.on_its_way() && said < 3 { return }
+    match said {
+        0 => { s.news = .Current; s.newest = ""; s.offer = false }
+        1 => {
+            let buf = Vec.filled<u8>(64, 0)
+            let found = reply(buf, Mac.newest(mut buf))
+            s.news = .Newer
+            if found != s.newest && found != s.cfg.passed { s.offer_update() }
+            s.newest = move found
+        }
+        2 => s.news = if s.newest.is_empty() { .Unheard } else { .Newer }
+        3 => { s.news = .Placed; cmds.send(.Reopen) }
+        4 => s.news = .Unfetched
+        5 => s.news = .Refused
+        6 => s.news = .Stuck
+        _ => s.news = .OldMac
+    }
+    s.watch()
+    Mac.fit(win_height(s))
+}
+
+/// Shows the offer, or keeps it up. The card goes under the menu bar, at the right.
+fn State.offer_update(mut s: State) needs { Mac } {
+    s.offer = true
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    let w: f32 = 0.0
+    let h: f32 = 0.0
+    Mac.screen(mut x, mut y, mut w, mut h)
+    s.card_at = ui.app.Point { x: std.f32.round(x + w - CARD.w - 14.0), y: std.f32.round(y + h - CARD.h - 14.0) }
+}
+
+pub fn State.fetch_update(mut s: State) needs { Mac } {
+    if s.newest.is_empty() || s.on_its_way() { return }
+    s.news = .Fetching
+    if !s.offer { s.offer_update() }
+    Mac.update()
+    Mac.fit(win_height(s))
+}
+
+/// What the offer says: a line, and a quieter one under it.
+pub fn State.offer_words(s: State) -> (str, str) {
+    match s.news {
+        .Fetching => ("Updating to Eave ${s.newest}…", "It reopens by itself in a moment.")
+        .Placed => ("Eave ${s.newest} is installed", "It opens in a moment. If it does not, quit Eave and open it again.")
+        .Unfetched => ("The update did not arrive", "Check your connection, then try again.")
+        .Refused => ("Eave refused the update", "What arrived is not a newer Eave signed by this project. Nothing was changed.")
+        .Stuck => ("Eave could not replace itself", "Use the install line on its GitHub page instead. Nothing was changed.")
+        .OldMac => ("Eave ${s.newest} needs a newer macOS", "Update macOS first. Nothing was changed.")
+        _ => ("Eave ${s.newest} is ready", "You have $VERSION. Your settings stay as they are.")
+    }
+}
+
+/// Where this version stands, for Settings.
+pub fn State.standing(s: State) -> str {
+    match s.news {
+        .Unasked => if s.cfg.updates { "Not checked yet." } else { "Not checked. Press Check Now to look once." }
+        .Asking => "Asking GitHub…"
+        .Current => "This is the newest version."
+        .Unheard => "GitHub could not be reached. Eave tries again by itself."
+        .Newer => "Eave ${s.newest} is ready."
+        _ => s.offer_words().0
+    }
+}
+
+fn offer_buttons(mut v: ui.View<Msg>, l: Look, s: State, on_glass: bool) {
+    if s.on_its_way() { return }
+    v.row("answers", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+        if on_glass { glass_button(mut v, l, "later", "Later", .UpdateLater) } else { button(mut v, l, "later", "Later", false, .UpdateLater) }
+        button(mut v, l, "update", if s.news == .Newer { "Update" } else { "Try Again" }, true, .UpdateNow)
+    }
+}
+
+/// The offer at the top of a page.
+pub fn offer_row(mut v: ui.View<Msg>, l: Look, s: State) {
+    let words = s.offer_words()
+    card(mut v, l, "offer") { mut v => row(mut v, l, "row", words.0, words.1) { mut v => offer_buttons(mut v, l, s, false) } }
+}
+
+pub const CARD: ui.Size = ui.Size { w: 380.0, h: 122.0 }
+pub const CARD_RADIUS: f32 = 26.0
+
+/// The offer on its own, while the window is closed.
+pub fn draw_card(s: State, mut v: ui.View<Msg>) {
+    let l = look(s.cfg, s.sys_dark, s.sys_accent)
+    let words = s.offer_words()
+    let veil = v.style(ui.Style { bg: .Some(l.veil()) })
+    let title = ink(mut v, 14.0, ui.FACE_SEMIBOLD, l.text)
+    let quiet = ink(mut v, 12.0, ui.FACE_REGULAR, l.on_glass())
+    v.col("root", ui.Box { h: .Fill, justify: if s.on_its_way() { .Center } else { .Start }, pad: ui.Insets.xy(16.0, 14.0), style: veil }) { mut v =>
+        v.row("about", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            v.icon("icon", s.me, ui.Size { w: 44.0, h: 44.0 }, ui.IconSpec { kind: .File })
+            v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+                v.text("title", words.0, title)
+                v.describe_heading()
+                v.text("detail", words.1, quiet)
+            }
+        }
+        if s.on_its_way() { return }
+        v.space()
+        v.row("foot", ui.Box { justify: .End }) { mut v => offer_buttons(mut v, l, s, true) }
+    }
+}

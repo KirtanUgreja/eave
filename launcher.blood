@@ -12,10 +12,14 @@ pub fn item_icon(mut v: ui.View<Msg>, l: Look, it: Item, pt: f32) {
         v.icon("icon", part[part.len() - 1], ui.Size { w: pt, h: pt }, ui.IconSpec { kind: .File })
         return
     }
-    let tile = v.style(ui.Style { bg: .Some(l.control), radius: pt * 0.24, corners: .Squircle })
-    v.row("icon", ui.Box { w: fixed(pt), h: fixed(pt), align: .Center, justify: .Center, style: tile }) { mut v =>
-        let name = if it.kind == .Shortcut { "square.2.layers.3d" } else { system_symbol(it.target) }
-        symbol(mut v, "symbol", name, pt * 0.42, l.text)
+    // An app's icon keeps a clear margin inside its box. This tile leaves the same one, so they look alike in a row.
+    let d = std.f32.round(pt * 0.82)
+    let tile = v.style(ui.Style { bg: .Some(l.key), radius: d * 0.25, corners: .Squircle })
+    v.row("icon", ui.Box { w: fixed(pt), h: fixed(pt), align: .Center, justify: .Center }) { mut v =>
+        v.row("tile", ui.Box { w: fixed(d), h: fixed(d), align: .Center, justify: .Center, style: tile }) { mut v =>
+            let name = if it.kind == .Shortcut { "square.2.layers.3d" } else { system_symbol(it.target) }
+            symbol(mut v, "symbol", name, pt * 0.4, l.text)
+        }
     }
 }
 
@@ -27,24 +31,47 @@ pub fn first_shown(at: u64, count: u64) -> u64 {
     std.num.min(lead, count - HUD_MAX)
 }
 
+/// How large an icon is in its cell, chosen and not.
+const ICON_ON: f32 = 0.78
+const ICON_OFF: f32 = 0.6
+
 pub fn draw_row(mut v: ui.View<Msg>, l: Look, cfg: Settings, items: Vec<Item>, at: u64, cell: f32) {
+    // Nothing is asked for while it is empty, so the highlight starts in place the next time it opens.
+    if items.is_empty() { return }
     let first = first_shown(at, items.len())
     let end = std.num.min(items.len(), first + HUD_MAX)
+    // Light glass gets a darker tile, because many icons are white and would be lost on a lighter one.
+    let shade = if l.dark { rgb(0xffffff) } else { rgb(0x1a1b1e) }
     let on = v.style(ui.Style {
-        bg: .Some(l.control), radius: cell * 0.28, corners: .Squircle, border_w: 2.0, border: .Some(l.accent)
+        bg: .Some(shade.with_alpha(if l.dark { 0.075 } else { 0.2 })), radius: cell * 0.27, corners: .Squircle
+        border_w: 1.0, border: .Some(shade.with_alpha(if l.dark { 0.1 } else { 0.12 }))
     })
+    let x = v.spring("at", (at - first).to_f32() * cell, motion.SNAP)
     v.col("panel", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
-        v.row("cells", ui.Box { w: .Hug }) { mut v =>
-            for i in first..end {
-                let st = if i == at { on } else { ui.StyleId.none() }
-                v.row_ix(i, ui.Box { w: fixed(cell), h: fixed(cell), align: .Center, justify: .Center, style: st }) { mut v =>
-                    item_icon(mut v, l, items[i], cell * if i == at { 0.8 } else { 0.62 })
+        v.stack("cells", ui.Box { w: fixed((end - first).to_f32() * cell), h: fixed(cell) }) { mut v =>
+            place(mut v, "chosen", 0, x, 0.0) { mut v => v.rect("tile", ui.Box { w: fixed(cell), h: fixed(cell), style: on }) }
+            v.row("icons", ui.Box { h: .Fill }) { mut v =>
+                for i in first..end {
+                    v.row_ix(i, ui.Box { w: fixed(cell), h: fixed(cell), align: .Center, justify: .Center }) { mut v =>
+                        let k = v.spring("size", if i == at { ICON_ON } else { ICON_OFF }, motion.SNAP)
+                        let zoom = v.style(ui.Style { scale: k / ICON_ON })
+                        v.row("zoom", ui.Box { w: .Hug, h: .Hug, style: zoom }) { mut v => item_icon(mut v, l, items[i], std.f32.round(cell * ICON_ON)) }
+                    }
                 }
             }
         }
         if cfg.show_name && at < items.len() {
-            let st = v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center), color: .Some(l.text) })
-            v.text("name", items[at].name, st)
+            // Under its icon, and moving with it, but never past the sides of the panel.
+            let font = ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
+            let st = v.style(ui.Style { font, color: .Some(l.text) })
+            let row = (end - first).to_f32() * cell
+            let w = std.f32.ceil(v.measure_text(items[at].name, font)) + 2.0
+            let room = std.num.max(row + 16.0, w)
+            let left = std.num.clamp((room - row) * 0.5 + x + (cell - w) * 0.5, 0.0, room - w)
+            v.row("under", ui.Box { w: fixed(room) }) { mut v =>
+                v.spacer("lead", fixed(left), fixed(1.0))
+                v.text_box("name", items[at].name, fixed(w), .Hug, st)
+            }
         }
     }
 }
@@ -53,5 +80,6 @@ pub const HUD_RADIUS: f32 = 30.0
 
 pub fn draw_hud(s: State, mut v: ui.View<Msg>) {
     let l = look(s.cfg, s.sys_dark, s.sys_accent)
-    v.col("root", ui.Box { h: .Fill }) { mut v => draw_row(mut v, l, s.cfg, s.hud.items, s.hud.at, hud_cell(s.cfg.size)) }
+    let veil = v.style(ui.Style { bg: .Some(l.veil()) })
+    v.col("root", ui.Box { h: .Fill, style: veil }) { mut v => draw_row(mut v, l, s.cfg, s.hud.items, s.hud.at, hud_cell(s.cfg.size)) }
 }

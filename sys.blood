@@ -7,6 +7,8 @@ pub const EV_PICKED: u32 = 3
 pub const EV_LOOK: u32 = 4
 /// This app came to the front (`touch` 1) or left it (0).
 pub const EV_FOCUS: u32 = 5
+/// About the newest version: `State.heard` reads `touch`.
+pub const EV_NEWS: u32 = 6
 
 @repr(C) @derive(Copy) pub struct Event {
     pub kind: u32 = 0
@@ -54,11 +56,20 @@ pub service Mac {
     fn calm() -> u32
     fn copy(text: [u8])
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32)
+    /// Looks for a newer version once a day, or stops.
+    fn updates(on: u32)
+    fn check()
+    fn newest(mut out: [u8]) -> u32
+    fn update()
+    fn reopen()
+    /// Where this app is.
+    fn bundle(mut out: [u8]) -> u32
 }
 
 /// The C entry points themselves.
 pub extern service MacNative {
     fn clear() = "eg_clear"
+    fn card() = "eg_card"
     fn start() -> i32 = "eg_start"
     fn next(mut e: Event) -> u32 = "eg_next"
     fn drain() = "eg_drain"
@@ -90,6 +101,12 @@ pub extern service MacNative {
     fn calm() -> u32 = "eg_calm"
     fn copy(text: [u8]) = "eg_copy"
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) = "eg_screen"
+    fn updates(on: u32) = "eg_updates"
+    fn check() = "eg_check"
+    fn newest(mut out: [u8]) -> u32 = "eg_newest"
+    fn update() = "eg_update"
+    fn reopen() = "eg_reopen"
+    fn bundle(mut out: [u8]) -> u32 = "eg_bundle"
 }
 
 pub layer Mac.Live: Mac needs { MacNative } {
@@ -124,6 +141,12 @@ pub layer Mac.Live: Mac needs { MacNative } {
     fn calm() -> u32 { MacNative.calm() }
     fn copy(text: [u8]) { MacNative.copy(text) }
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) { MacNative.screen(mut x, mut y, mut w, mut h) }
+    fn updates(on: u32) { MacNative.updates(on) }
+    fn check() { MacNative.check() }
+    fn newest(mut out: [u8]) -> u32 { MacNative.newest(mut out) }
+    fn update() { MacNative.update() }
+    fn reopen() { MacNative.reopen() }
+    fn bundle(mut out: [u8]) -> u32 { MacNative.bundle(mut out) }
 }
 
 /// The first `n` bytes of a native reply as text; empty if it is not UTF-8.

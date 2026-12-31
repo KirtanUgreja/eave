@@ -1,0 +1,52 @@
+/// Everything drawn has to be seen on what it lies on, in both themes and in every colour on offer.
+namespace eave
+
+/// How far apart two colours are in brightness, from 1 to 21, as accessibility guidelines measure it.
+fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let x = 0.2126 * a.r + 0.7152 * a.g + 0.0722 * a.b + 0.05
+    let y = 0.2126 * b.r + 0.7152 * b.g + 0.0722 * b.b + 0.05
+    if x > y { x / y } else { y / x }
+}
+
+test "contrast is measured as the guidelines do" {
+    assert contrast(rgb(0xffffff), rgb(0x000000)) > 20.9
+    let grey = contrast(rgb(0x767676), rgb(0xffffff))
+    assert grey > 4.5 && grey < 4.6
+}
+
+test "words can be read on every surface" {
+    for theme in 1..3u64 {
+        let l = look(Settings { theme, ..Settings.fresh() }, false, 0)
+        for on in [l.card, l.control, l.hover, l.raised, l.plate, l.key, l.well] { assert contrast(l.text, on) >= 4.5 }
+        for on in [l.card, l.control, l.plate, l.key, l.well] { assert contrast(l.muted, on) >= 4.5 }
+    }
+}
+
+test "icons, knobs and fields stand out in every colour, even the palest and darkest macOS accents" {
+    for theme in 1..3u64 {
+        for accent in ACCENT_ORDER {
+            for sys in [0x0a7affu32, 0xffc600, 0x8c8c8c, 0xffffff, 0x000000] {
+                let l = look(Settings { theme, accent, ..Settings.fresh() }, false, sys)
+                for i in 0..4u64 {
+                    for on in [l.card, l.control, l.plate] { assert contrast(l.light(i).tone, on) >= 3.0 }
+                }
+            }
+        }
+        let l = look(Settings { theme, ..Settings.fresh() }, false, 0)
+        assert contrast(l.outline, l.card) >= 3.0
+    }
+}
+
+test "the finger can be found anywhere on the trackpad" {
+    for theme in 1..3u64 {
+        let l = look(Settings { theme, ..Settings.fresh() }, false, 0)
+        for on in [l.plate, l.key] { assert contrast(l.finger(), on) >= 3.0 }
+    }
+}
+
+test "the marks on a lit edge can be seen at both of its ends" {
+    for theme in 1..3u64 {
+        let l = look(Settings { theme, ..Settings.fresh() }, false, 0)
+        for i in 0..4u64 { for end in [l.light(i).bright, l.light(i).deep] { assert contrast(rgb(MARK), end) >= 3.0 } }
+    }
+}

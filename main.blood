@@ -1,14 +1,17 @@
-/// Eave's entry point: declares the two windows and runs the loop.
+/// Eave's entry point: declares the windows and runs the loop.
 namespace eave
 
-fn hud_wanted(s: State) -> bool { !s.main_open || !s.hud.items.is_empty() }
+fn card_wanted(s: State) -> bool { s.offer && !s.main_open }
+fn hud_wanted(s: State) -> bool { !s.main_open && !card_wanted(s) || !s.hud.items.is_empty() }
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let theme: ui.tokens.Theme = if look(s.cfg, s.sys_dark, s.sys_accent).dark { .Dark } else { .Light }
+    // With Reduce Motion on, what glides goes straight to its place.
+    let motion: ui.MotionPref = if s.calm { .Reduced } else { .Full }
     if s.main_open {
         sh.window_with(.Main, "Eave", ui.app.WindowSpec {
-            kind: .Standard { initial_size: ui.Size { w: WIN_W, h: win_height(s) }, min: .Some(ui.Size { w: WIN_W, h: 360.0 }), close: .Ask }
-            theme, capacity: 1024
+            kind: .Standard { initial_size: ui.Size { w: WIN_W, h: win_height(s) }, min: .Some(ui.Size { w: WIN_W, h: 360.0 }), toolbar: .Unified {}, close: .Ask }
+            theme, motion, capacity: 1024
         })
         sh.on_close(.CloseMain)
         // The permission changes in System Settings without telling anyone. Stop asking once it is there.
@@ -16,18 +19,30 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         // The tour is the only thing that animates by itself, and only while it is in front.
         if s.touring() && !s.calm { sh.every("tour", std.time.millis(16), .Tick) }
     }
-    // While settings are closed, a hidden window keeps the loop receiving touches. Otherwise it exists
+    if card_wanted(s) {
+        sh.window_with(.Card, "Eave update", ui.app.WindowSpec {
+            kind: .OverlayHud { size: CARD, origin: .Some(s.card_at), level: .Floating }
+            theme, motion, capacity: 128
+        })
+    }
+    // While no other window is open, a hidden one keeps the loop receiving touches. Otherwise it exists
     // only while in use: with two windows open, the loop polls instead of sleeping.
     if hud_wanted(s) {
         sh.window_with(.Hud, "Eave launcher", ui.app.WindowSpec {
             kind: .OverlayHud {
                 size: hud_size(s.cfg, s.hud.items.len()), origin: .Some(s.hud_at), ignores_mouse: true, visible: !s.hud.items.is_empty()
             }
-            theme, capacity: 256
+            theme, motion, capacity: 256
         })
     }
     sh.fd(s.fd, .Wake)
+    // Asked for here and not where a setting changes, because what a window asks for is lost when it closes.
+    if s.saving { sh.every("save", std.time.millis(400), .Save) }
     sh.on_quit(.Quit)
+}
+
+pub fn draw(w: Win, s: State, mut v: ui.View<Msg>) {
+    match w { .Main => draw_main(s, mut v), .Hud => draw_hud(s, mut v), .Card => draw_card(s, mut v) }
 }
 
 pub fn main() -> u8 {
@@ -42,24 +57,31 @@ pub fn main() -> u8 {
         defer r.close()
         r.set_quit_policy(.Explicit)
         s.refresh()
+        let buf = Vec.filled<u8>(4096, 0)
+        s.me = reply(buf, Mac.bundle(mut buf))
         if !s.cfg.toured { s.start_tour() }
         let first = true
         // Which windows have their glass on, and for which theme.
-        let coated = [Option<bool>.None, Option<bool>.None]
+        let coated = [Option<bool>.None, Option<bool>.None, Option<bool>.None]
         while r.next(
             mut s,
             |s, mut sh| shell(s, mut sh),
-            |w, s, mut v| { if w == .Main { draw_main(s, mut v) } else { draw_hud(s, mut v) } },
+            |w, s, mut v| draw(w, s, mut v),
             |mut s, move msg, mut cmds| update(mut s, move msg, mut cmds),
         ) {
             let dark = look(s.cfg, s.sys_dark, s.sys_accent).dark
             if !s.main_open { coated[0] = .None }
             if !hud_wanted(s) { coated[1] = .None }
+            if !card_wanted(s) { coated[2] = .None }
             if coated[0] != .Some(dark) && r.with_window(.Main, |mut w| { let _ = w.set_glass(backdrop(dark, 0.0)) }) {
                 coated[0] = .Some(dark)
                 MacNative.clear()
             }
             if coated[1] != .Some(dark) && r.with_window(.Hud, |mut w| { let _ = w.set_glass(backdrop(dark, HUD_RADIUS)) }) { coated[1] = .Some(dark) }
+            if coated[2] != .Some(dark) && r.with_window(.Card, |mut w| { let _ = w.set_glass(backdrop(dark, CARD_RADIUS)) }) {
+                coated[2] = .Some(dark)
+                MacNative.card()
+            }
             if first {
                 // The status item needs the app object that opening a window creates.
                 first = false

@@ -1,12 +1,13 @@
 /// Drives the app from raw touch events to the keys it presses, against a pretend macOS.
 namespace eave
 
-pub struct Desk { pub queue: Vec<Event> = [], pub log: Vec<str> = [], pub front: str = "" }
+pub struct Desk { pub queue: Vec<Event> = [], pub log: Vec<str> = [], pub front: str = "", pub newest: str = "" }
 
 /// Test-only controls for `FakeMac`.
 pub service FakeDesk {
     fn send(e: Event)
     fn set_front(id: str)
+    fn set_newest(version: str)
     fn log() -> Vec<str>
 }
 
@@ -22,6 +23,7 @@ layer FakeMac: Mac, FakeDesk {
     let cell: std.sync.Shared<std.sync.Mutex<Desk>> = std.sync.Shared.new_mutex<Desk>(Desk {})
     fn send(e: Event) { cell.with_mutex() { mut d => d.queue.push(e) } }
     fn set_front(id: str) { cell.with_mutex() { mut d => d.front = id.clone() } }
+    fn set_newest(version: str) { cell.with_mutex() { mut d => d.newest = version.clone() } }
     fn log() -> Vec<str> { cell.with_mutex() { mut d => d.log.clone() } }
     fn start() -> i32 { 3 }
     fn next(mut e: Event) -> u32 {
@@ -68,6 +70,12 @@ layer FakeMac: Mac, FakeDesk {
     fn calm() -> u32 { 0 }
     fn copy(text: [u8]) {}
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) { x = 0.0; y = 0.0; w = 1440.0; h = 860.0 }
+    fn updates(on: u32) { note(cell, "updates $on") }
+    fn check() { note(cell, "check") }
+    fn newest(mut out: [u8]) -> u32 { let v = cell.with_mutex() { mut d => d.newest.clone() }; put(v, mut out) }
+    fn update() { note(cell, "update") }
+    fn reopen() { note(cell, "reopen") }
+    fn bundle(mut out: [u8]) -> u32 { put("/Applications/Eave.app", mut out) }
 }
 
 pub fn blank() -> State { State { cfg: Settings.fresh(), dir: "cfg" } }
@@ -194,6 +202,42 @@ test "adding, renaming and removing items is saved" {
     }
 }
 
+test "a change is saved even if its window closes right after" {
+    provide { ui.WindowHost, FakeMac, std.sys.MemFs } {
+        if ui.host_capabilities().is_empty() { return }
+        // A setting changed in the window, and an offer put off on the card.
+        for open in [true, false] {
+            let r = ui.app.Runner.open_headless<Win, Msg>()
+            defer r.close()
+            r.set_quit_policy(.Explicit)
+            r.wake_now()
+            let s = found("9.1.0", open)
+            let turns = 0u64
+            let since = 0u64
+            while r.next(
+                mut s,
+                |s, mut sh| shell(s, mut sh),
+                |_w, _s, mut v| v.spacer("body", .Fill, .Fill),
+                |mut s, move msg, mut cmds| update(mut s, move msg, mut cmds),
+            ) {
+                turns += 1
+                if turns == 1 {
+                    since = r.now_ns()
+                    if open {
+                        assert r.send(mut s, .Main, .Turn(.Spacing, 0.12), |mut s, move msg, mut cmds| update(mut s, move msg, mut cmds))
+                        assert r.send(mut s, .Main, .CloseMain, |mut s, move msg, mut cmds| update(mut s, move msg, mut cmds))
+                    } else {
+                        assert r.send(mut s, .Card, .UpdateLater, |mut s, move msg, mut cmds| update(mut s, move msg, mut cmds))
+                    }
+                }
+                if !s.saving || r.now_ns() > since + 1_000_000_000 { r.request_quit() }
+            }
+            assert !s.saving
+            assert if open { load("cfg").spacing == 0.12 } else { load("cfg").passed == "9.1.0" }
+        }
+    }
+}
+
 test "reset needs a second press, and leaving the page forgets the first" {
     provide { FakeMac, std.sys.MemFs } {
         let s = blank()
@@ -218,7 +262,7 @@ priv fn shot(s: State, win: Win, w: f32, h: f32, path: str) needs { ui.WindowHos
     scene.prefer(.Instant)
     for _i in 0..3u64 {
         scene.invalidate()
-        let kind = scene.step_host_with(s, mut sh) { s, mut v => if win == .Main { draw_main(s, mut v) } else { draw_hud(s, mut v) } }
+        let kind = scene.step_host_with(s, mut sh) { s, mut v => draw(win, s, mut v) }
         sh.encode(scene, kind)
         let _ = ui.Window.present_offscreen(mut sh, mut scene, kind, false)
     }
@@ -432,11 +476,56 @@ test "every screen renders" {
         long.page = .Settings
         long.show_players = true
         shot(long, .Main, WIN_W, 1640.0, "$dir/long.png")
-        let s = blank()
-        s.cfg.theme = 2
-        s.hud = Hud { items: default_items(), at: 2 }
-        let size = hud_size(s.cfg, 7)
-        shot(s, .Hud, size.w, size.h, "$dir/hud.png")
+        long.page = .Launcher
+        long.add_more = true
+        shot(long, .Main, WIN_W, 1240.0, "$dir/long-launcher-2.png")
+        long.cfg.theme = 1
+        shot(long, .Main, WIN_W, 1240.0, "$dir/long-launcher-1.png")
+        // Every edge chosen in turn, with apps of its own, an edge that is off and one that runs backwards.
+        for theme in 1..3u64 {
+            for edge in 0..4u64 {
+                let one = State { edge, devices: 1, allowed: 1, view: "com.apple.Maps", ..blank() }
+                one.cfg.theme = theme
+                // The longest of the keys, to see that the line about it fits.
+                one.cfg.need_key = 4
+                one.cfg.edges[3].reversed = true
+                for name in ["Maps", "Calendar", "Notes"] {
+                    one.cfg.apps.push(AppEdges { id: "com.apple.$name", name: name.clone(), path: "/System/Applications/$name.app", edges: one.cfg.edges.clone() })
+                }
+                if edge == 0 { one.cfg.apps[0].edges[0].on = false }
+                shot(one, .Main, WIN_W, win_height(one), "$dir/edge-$edge-$theme.png")
+            }
+            // Paused, and in one colour, with a finger in the middle, where nothing coloured is behind it.
+            let still = State { devices: 1, allowed: 1, finger: .Some((0.42, 0.3)), ..blank() }
+            still.cfg.theme = theme
+            still.cfg.enabled = false
+            shot(still, .Main, WIN_W, win_height(still), "$dir/paused-$theme.png")
+            still.cfg.enabled = true
+            still.cfg.need_key = 4
+            still.cfg.accent = 6
+            shot(still, .Main, WIN_W, win_height(still), "$dir/one-$theme.png")
+        }
+        // The offer of an update, in every state it can be in: on its card, and in the window.
+        for theme in 1..3u64 {
+            for news in [News.Newer, News.Fetching, News.Placed, News.Unfetched, News.Refused, News.Stuck, News.OldMac] {
+                let s = State { news, newest: "0.10.12", offer: true, main_open: false, me: "/Applications/Eave.app", ..blank() }
+                s.cfg.theme = theme
+                shot(s, .Card, CARD.w, CARD.h, "$dir/card-${std.text.show(news)}-$theme.png")
+            }
+            let s = State { news: .Newer, newest: "0.10.12", offer: true, devices: 1, allowed: 1, ..blank() }
+            s.cfg.theme = theme
+            shot(s, .Main, WIN_W, win_height(s), "$dir/offer-$theme.png")
+        }
+        // The launcher at both of its ends and between them, where the name has to stay inside.
+        for theme in 1..3u64 {
+            for at in [0u64, 2, 5, 6] {
+                let s = blank()
+                s.cfg.theme = theme
+                s.hud = Hud { items: default_items(), at }
+                let size = hud_size(s.cfg, 7)
+                shot(s, .Hud, size.w, size.h, "$dir/hud-$at-$theme.png")
+            }
+        }
     }
 }
 
@@ -483,6 +572,31 @@ test "the launcher's window exists only when it is needed" {
     s.main_open = true
     s.hud = Hud { items: default_items() }
     assert hud_wanted(s)
+}
+
+test "with Reduce Motion on, what glides goes straight to its place" {
+    provide { ui.WindowHost } {
+        if ui.host_capabilities().is_empty() { return }
+        for calm in [false, true] {
+            let r = ui.app.Runner.open_headless<Win, Msg>()
+            defer r.close()
+            r.set_quit_policy(.Explicit)
+            r.wake_now()
+            let s = State { calm, ..blank() }
+            let at: f32 = -1.0
+            let turns = 0u64
+            while r.next(
+                mut s,
+                |s, mut sh| shell(s, mut sh),
+                |_w, s, mut v| { at = v.spring("at", if s.page == .Trackpad { 0.0 } else { 1.0 }, motion.SNAP); v.spacer("body", .Fill, .Fill) },
+                |mut _s, move _msg, mut _cmds| {},
+            ) {
+                turns += 1
+                if turns == 1 { s.page = .Settings; r.invalidate_all(); r.wake_now() } else { r.request_quit() }
+            }
+            assert (at == 1.0) == calm
+        }
+    }
 }
 
 test "a damaged process number launches nothing" {
