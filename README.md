@@ -6,7 +6,7 @@
 
 Slide along the edges of your Mac's trackpad to change the volume or brightness, skip through a video, or open an app.
 
-Free and open source. For Apple silicon Macs with macOS 15 or later.
+Free, open source and written in [Blood](https://blood-lang.org). A 2.8 MB download for Apple silicon Macs with macOS 15 or later.
 
 <a href="https://eave.byku.dev"><img src="docs/images/film.webp" width="800" alt="The Eave film. A finger slides along each edge of a trackpad to change the volume and brightness, skip ahead and open an app."></a>
 
@@ -41,7 +41,7 @@ Your fingers are already on the trackpad, so there is no key to look for and no 
 | Slide on the **top** edge, then lift | Opens the app you stopped on |
 | Double-tap a **corner** | Opens an app, runs a shortcut, mutes, takes a screenshot and more, once you choose what |
 
-The middle of the trackpad works as it always has. You can give any edge a different job or none, and give each app its own set.
+Away from the edges, your trackpad behaves normally. You can give any edge a different job or none, and give each app its own set.
 
 <div align="center">
 <br>
@@ -72,6 +72,17 @@ The middle of the trackpad works as it always has. You can give any edge a diffe
 - **It rests until you touch an edge.** It lets go of the trackpad while your Mac is locked.
 
 [How it works](docs/how-it-works.md) shows where each of these is in the code.
+
+## Small, and written in Blood
+
+Eave is written in [Blood](https://blood-lang.org), a new language from the makers of [OpenCode](https://opencode.ai). The app is about 3,100 lines of it, with some Objective-C to reach the trackpad.
+
+| Mac download | Size |
+|---|---|
+| **Eave** 0.4.0 | **2.8 MB** |
+| [Rimlet](https://www.rimlet.app) 1.0.5, the app that inspired it | 14.9 MB |
+
+<sub>Checked on 1 January 2027. Rimlet also runs on Intel Macs, which accounts for some of the difference.</sub>
 
 ## Where the project stands
 

@@ -32,7 +32,7 @@ Versions before 0.4.0 cannot update themselves. For those, run the [install line
 |---|---|
 | Nothing happens | Check the switch at the top right, then **Settings → Permission**. If **Only work while I hold** is set, hold that key. |
 | It is allowed, but still nothing | In System Settings → Accessibility, remove Eave with **−**, then press **Allow** in the app again. |
-| An edge reacts by accident | Choose **Strict** in Settings, make the edge narrower, or require a key. |
+| An edge reacts by accident | Choose **Firm** in Settings, make the edge narrower, or require a key. |
 | An edge reacts too late | Lower **Starts after sliding**, or choose **Off** for accidental touches. |
 | A video does not skip | Add the player under **Settings → Skip video**. It must use the arrow keys. |
 | An update does not work | The card says why. The install line in the [README](../README.md#install) always gets the newest version. |

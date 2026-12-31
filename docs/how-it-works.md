@@ -9,7 +9,7 @@ flowchart LR
 
 | File | Holds |
 |---|---|
-| `gesture.blood` | Tells a slide from a stray touch. Pure, so it is easy to test. |
+| `gesture.blood` | Decides whether a touch is a real slide. Pure, so it is easy to test. |
 | `corner.blood` | Spots a double tap in a corner. Also pure. |
 | `tour.blood` | The guided tour |
 | `app.blood` | The app's state, and what each slide does |

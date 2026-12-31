@@ -283,9 +283,9 @@ test "choosing nothing turns an edge off, and choosing an action turns it back o
 
 test "the card says what a slide does, in the direction it is set to" {
     let e = Settings.fresh().edges[1]
-    assert sentence(e, true) == "Slide up for louder, down for quieter"
-    assert sentence(EdgeCfg { reversed: true, ..e }, true) == "Slide down for louder, up for quieter"
-    assert sentence(EdgeCfg { action: .Video, ..e }, false) == "Slide right to skip ahead, left to go back"
+    assert sentence(e, true) == "Slide up to turn it up, down to turn it down"
+    assert sentence(EdgeCfg { reversed: true, ..e }, true) == "Slide down to turn it up, up to turn it down"
+    assert sentence(EdgeCfg { action: .Video, ..e }, false) == "Slide right to jump forward, left to rewind"
     assert sentence(EdgeCfg { on: false, ..e }, true) == "Sliding here does nothing"
 }
 

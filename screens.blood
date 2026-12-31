@@ -31,9 +31,9 @@ pub fn sentence(e: EdgeCfg, upright: bool) -> str {
     let ahead = if e.reversed { if upright { "down" } else { "left" } } else if upright { "up" } else { "right" }
     let back = if e.reversed { if upright { "up" } else { "right" } } else if upright { "down" } else { "left" }
     match doing(e) {
-        0 => "Slide $ahead for louder, $back for quieter"
-        1 => "Slide $ahead for brighter, $back for dimmer"
-        2 => "Slide $ahead to skip ahead, $back to go back"
+        0 => "Slide $ahead to turn it up, $back to turn it down"
+        1 => "Slide $ahead to brighten, $back to dim"
+        2 => "Slide $ahead to jump forward, $back to rewind"
         3 => "Slide to pick an app, lift your finger to open it"
         _ => "Sliding here does nothing"
     }
@@ -121,7 +121,7 @@ fn edges_page(mut v: ui.View<Msg>, l: Look, s: State) {
         }
     } else {
         v.row("own", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-            heading(mut v, l, "Slide one finger along an edge of your trackpad", detail)
+            heading(mut v, l, "Run a finger along any edge of your trackpad", detail)
             glass_button(mut v, l, "tour", "Guided Tour", .TourStart)
         }
     }
@@ -543,7 +543,7 @@ fn preview(mut v: ui.View<Msg>, l: Look, s: State) {
 // ---- Settings -----------------------------------------------------------------------------------
 
 fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
-    let guards: [str; 3] = ["Off", "Balanced", "Strict"]
+    let guards: [str; 3] = ["Off", "Normal", "Firm"]
     let modes: [str; 3] = ["Auto", "Light", "Dark"]
     let about_guard = match s.cfg.guarding {
         .Off => "Edges react to any touch, at once."
