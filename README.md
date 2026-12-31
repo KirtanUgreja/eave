@@ -10,7 +10,7 @@ Free, open source and written in [Blood](https://blood-lang.org). A 2.8 MB downl
 
 <a href="https://eave.byku.dev"><img src="docs/images/film.webp" width="800" alt="The Eave film. A finger slides along each edge of a trackpad to change the volume and brightness, skip ahead and open an app."></a>
 
-[Watch with sound](https://eave.byku.dev) &nbsp;·&nbsp; [User guide](docs/using.md) &nbsp;·&nbsp; [Get help](SUPPORT.md) &nbsp;·&nbsp; [**♥ Sponsor**](#sponsor-an-easier-install)
+[Watch with sound](https://eave.byku.dev) &nbsp;·&nbsp; [User guide](docs/using.md) &nbsp;·&nbsp; [Get help](SUPPORT.md) &nbsp;·&nbsp; [**♥ Sponsor**](#help-me-make-more-free-apps)
 
 </div>
 
@@ -29,12 +29,16 @@ Then press **Allow** when Eave asks for Accessibility, its only permission. A sh
 
 To remove Eave, run the same line with `| sh -s -- --remove` at the end.
 
-## Sponsor an easier install
+## Help me make more free apps
 
 > [!IMPORTANT]
-> **Help Eave open without Terminal.** An Apple developer account costs $99 a year. With one, Apple could check Eave, and anyone could download and open it like any other app.
+> **I want to keep making small, free Mac apps, and I want anyone to be able to open them.**
 >
-> To sponsor it, email **[ugrejakirtan0@gmail.com](mailto:ugrejakirtan0@gmail.com)**.
+> Today you need Terminal to install Eave. That shuts out people who have never used it.
+>
+> An Apple developer account would fix that. It costs $99 a year, and one account covers every app I make. Each one could be a normal DMG: download it, open it, done.
+>
+> If Eave makes your day a little easier, you can help make the next app easier for everyone. Email **[ugrejakirtan0@gmail.com](mailto:ugrejakirtan0@gmail.com)**.
 
 ## What each edge does
 
