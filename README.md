@@ -1,79 +1,102 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="120" alt="Eave icon">
+<img src="docs/images/icon.png" width="112" alt="Eave icon">
 
 # Eave
 
-**Your trackpad has edges. Use them.**
+Slide along the edges of your Mac's trackpad to change the volume or brightness, skip through a video, or open an app.
 
-Slide one finger along an edge to change the volume or brightness, skip through a video, or open an app.
+Free and open source. For Apple silicon Macs with macOS 15 or later.
 
-`macOS 15+` · `Apple silicon` · `2.8 MB download` · `Private by design` · `MIT`
+<a href="https://eave.byku.dev"><img src="docs/images/film.webp" width="800" alt="The Eave film. A finger slides along each edge of a trackpad to change the volume and brightness, skip ahead and open an app."></a>
 
-<br>
-
-<img src="docs/images/tour.gif" width="600" alt="The guided tour: sliding up for volume, choosing from the launcher, then double-tapping a corner">
+[Watch with sound](https://eave.byku.dev) &nbsp;·&nbsp; [User guide](docs/using.md) &nbsp;·&nbsp; [Get help](SUPPORT.md)
 
 </div>
 
 ## Install
 
-Paste this in Terminal:
+Paste this in Terminal and press Return:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/eave/main/install.sh | sh
 ```
 
-Press **Allow** when it asks for Accessibility, its only permission. A short guided tour then shows you every move.
+Then press **Allow** when Eave asks for Accessibility, its only permission. A short guided tour shows you every move.
 
-Eave tells you when there is a new version, and updates itself when you press **Update**. Versions before 0.4.0 cannot, so run the same line again for those. To remove Eave, end the line with `| sh -s -- --remove`.
+> [!NOTE]
+> Apple has not checked this app, because that needs a paid developer account. [The install script](install.sh) checks that the download is complete and signed by this project before it installs anything.
 
-<sub>Apple has not checked this app, because that needs a paid developer account. [The script](install.sh) checks that the download is complete and signed by this project before it installs anything.</sub>
+To remove Eave, run the same line with `| sh -s -- --remove` at the end.
 
-## What it does
+## What each edge does
 
-| | |
+Your fingers are already on the trackpad, so there is no key to look for and no icon to aim at.
+
+| Move | Result |
 |---|---|
-| **Right edge** | Volume |
-| **Left edge** | Brightness |
-| **Bottom edge** | Skip through a video |
-| **Top edge** | Launcher: slide to choose, lift to open |
-| **Corners** | Double-tap to open an app, run a shortcut, mute, take a screenshot and more |
+| Slide on the **right** edge | Changes the volume |
+| Slide on the **left** edge | Changes the brightness |
+| Slide on the **bottom** edge | Skips through a video |
+| Slide on the **top** edge, then lift | Opens the app you stopped on |
+| Double-tap a **corner** | Opens an app, runs a shortcut, mutes, takes a screenshot and more, once you choose what |
 
-Any edge can do any of these, or nothing. Each app can have its own edges. The middle of the trackpad works as it always has.
+The middle of the trackpad works as it always has. You can give any edge a different job or none, and give each app its own set.
 
 <div align="center">
 <br>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/edges-dark.webp">
-  <img src="docs/images/edges-light.webp" width="49%" alt="The Edges page, with the trackpad drawn to scale">
+  <img src="docs/images/edges-light.webp" width="49%" alt="The Edges page, with the trackpad drawn to scale and a finger on the volume edge">
 </picture>
-<img src="docs/images/corners.webp" width="49%" alt="The top left corner set to open Google Chrome">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/apps-dark.webp">
+  <img src="docs/images/apps-light.webp" width="49%" alt="Maps, Calendar and Notes, each with edges of its own">
+</picture>
+<br>
+<sub>Left: what the right edge does. Right: Maps, Calendar and Notes with edges of their own.</sub>
 <br><br>
-<img src="docs/images/quick-launcher.webp" width="520" alt="The launcher with Calendar chosen">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-dark.webp">
+  <img src="docs/images/launcher-light.webp" width="520" alt="The launcher, with Calendar chosen">
+</picture>
+<br>
+<sub>The launcher, on the top edge.</sub>
 </div>
 
-## Private by design
+## Privacy
 
-- **Eave never goes online.** When it starts, it asks macOS to refuse it every network connection until it quits. A shortcut you add runs in Apple's own app, so that can still go online.
-- **A separate helper looks for updates.** Once a day it asks GitHub for the newest version's number, and sends nothing about you. It has no permissions, and macOS keeps it from reading your home folder. Turn it off under **Settings → Updates**.
-- **No keyboard access.** It asks how long ago you last typed, never what.
-- **Asleep until you touch an edge.** It uses almost no CPU at rest, and lets go of the trackpad while your Mac is locked.
+- **Eave never goes online.** It asks macOS to refuse it every network connection. A shortcut you add runs in Apple's app, so that can still go online.
+- **A separate helper looks for updates.** Once a day it asks GitHub for the newest version's number, and sends nothing about you. You can turn it off under **Settings → Updates**.
+- **It cannot see what you type.** It only asks macOS how long ago you last typed, to ignore stray touches.
+- **It rests until you touch an edge.** It lets go of the trackpad while your Mac is locked.
+
+[How it works](docs/how-it-works.md) shows where each of these is in the code.
+
+## Where the project stands
+
+Eave is new, and one person looks after it. Two things could cause trouble:
+
+- It reads touches through a private part of macOS. A macOS update could break that until there is a fix.
+- It is written in [Blood](https://blood-lang.org), a young language that still changes between versions.
+
+The [changelog](CHANGELOG.md) lists what is new in each release.
 
 ## Build it yourself
 
-You need the Xcode Command Line Tools and [Blood](https://blood-lang.org) 0.0.28.
+You need the Xcode Command Line Tools and Blood 0.0.28.
 
 ```sh
-./bundle.sh && open dist/Eave.app
+git clone https://github.com/KirtanUgreja/eave.git
+cd eave
+./bundle.sh
+open dist/Eave.app
 ```
 
-## More
+## Help and contribute
 
-[Website](https://eave-one.vercel.app) · [Using Eave](docs/using.md) · [How it works](docs/how-it-works.md)
+- [Get help](SUPPORT.md) if something does not work.
+- [Contribute](CONTRIBUTING.md) a bug report, an idea or a change.
+- [Report a security problem](SECURITY.md) in private.
 
-<div align="center"><sub>
-
-MIT licence. Written in [Blood](https://github.com/anomalyco/blood). Inspired by [Rimlet](https://www.rimlet.app), and not affiliated with it.
-
-</sub></div>
+Eave has an [MIT licence](LICENSE). It is inspired by [Rimlet](https://www.rimlet.app), and not affiliated with it.

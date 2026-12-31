@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Quick fixes
+    url: https://github.com/KirtanUgreja/eave/blob/main/docs/using.md#fixes
+    about: An edge does nothing, or reacts by accident? Start here.
+  - name: A security problem
+    url: https://github.com/KirtanUgreja/eave/security/advisories/new
+    about: Report it in private, not as a public issue.

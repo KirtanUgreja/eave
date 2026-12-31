@@ -1,0 +1,25 @@
+name: Suggest an idea
+description: Something Eave could do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      placeholder: I switch browser tabs all day, and reach for the keyboard each time.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Eave help?
+      description: Eave stays small. [What fits](https://github.com/KirtanUgreja/eave/blob/main/CONTRIBUTING.md#what-fits) says which ideas suit it.
+      placeholder: Sliding along the top edge could move through the tabs.
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Building it
+      options:
+        - label: I would like to build this myself

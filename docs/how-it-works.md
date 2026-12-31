@@ -60,6 +60,6 @@ It is written once, in `app.blood`, and every change raises it: `./version.sh pa
 
 ## Release
 
-`./release.sh` builds `dist/Eave.zip` and its checksum, and prints the line that publishes them. The release's tag must be `v` and the version, such as `v0.4.0`: once a day, Eave compares it with its own and offers the update. Both that and `install.sh` take the latest release, and refuse any app not signed with the project's certificate. That certificate is not from Apple, so a zip downloaded in a browser is blocked by macOS, while the script's download opens.
+First add what is new to `CHANGELOG.md`. `./release.sh` builds `dist/Eave.zip` and its checksum, and prints the line that publishes them. The release's tag must be `v` and the version, such as `v0.4.0`: once a day, Eave compares it with its own and offers the update. Both that and `install.sh` take the latest release, and refuse any app not signed with the project's certificate. That certificate is not from Apple, so a zip downloaded in a browser is blocked by macOS, while the script's download opens.
 
-The website is the `site` folder: one page with no dependencies. To publish it, run `vercel deploy --prod` in that folder.
+The website, https://eave.byku.dev, is kept in a repository of its own.

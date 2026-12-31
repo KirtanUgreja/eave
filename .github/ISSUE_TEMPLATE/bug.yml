@@ -1,0 +1,33 @@
+name: Report a bug
+description: Something in Eave does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: Say what you did, what happened, and what you expected.
+      placeholder: I slid up the right edge in Safari. Nothing happened, and I expected the volume to go up.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Eave version
+      description: It is on the Settings page.
+      placeholder: 0.4.0
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+      description: Apple menu, then About This Mac. Say so if you use a separate Magic Trackpad.
+      placeholder: MacBook Air M2, macOS 15.5
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else that helps?
+      description: A screenshot or recording, or settings you changed. You can leave this empty.

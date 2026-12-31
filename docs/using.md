@@ -24,6 +24,8 @@ When there is a new version, Eave offers it once: in its window, or on a small c
 
 **Later** puts it off. It stays in the menu bar icon's menu and under **Settings → Updates**, where you can also look right away or turn the daily check off.
 
+Versions before 0.4.0 cannot update themselves. For those, run the [install line](../README.md#install) again.
+
 ## Fixes
 
 | Problem | Try |
