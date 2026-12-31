@@ -47,8 +47,11 @@ pub fn backdrop(dark: bool, radius: f32) -> ui.GlassKnobs {
 
 pub fn fixed(pt: f32) -> ui.Sizing { ui.Sizing.Fixed { pt } }
 
+/// Gives lines of text a height in whole points, so what follows them lands on whole pixels and stays sharp.
+pub fn whole(f: ui.Font) -> ui.Font { ui.Font { line_height: std.f32.ceil(f.size_pt * 1.25), trim_line_height: false, ..f } }
+
 pub fn ink(mut v: ui.View<Msg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) })
+    v.style(ui.Style { font: whole(ui.Font.sized(size, face)), color: .Some(color) })
 }
 
 pub fn symbol(mut v: ui.View<Msg>, key: str, name: str, pt: f32, color: ui.Color) {
@@ -58,7 +61,7 @@ pub fn symbol(mut v: ui.View<Msg>, key: str, name: str, pt: f32, color: ui.Color
 pub fn heading(mut v: ui.View<Msg>, l: Look, title: str, detail: str) {
     let big = ink(mut v, 20.0, ui.FACE_BOLD, l.text)
     let small = ink(mut v, 13.0, ui.FACE_REGULAR, l.muted)
-    v.col("heading", ui.Box { gap: 4.0, pad: ui.Insets { left: 4.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v =>
+    v.col("heading", ui.Box { gap: 4.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v =>
         v.text("title", title, big)
         v.describe_heading()
         v.text("detail", detail, small)
@@ -67,8 +70,8 @@ pub fn heading(mut v: ui.View<Msg>, l: Look, title: str, detail: str) {
 
 pub fn section(mut v: ui.View<Msg>, l: Look, key: str, title: str) {
     let st = v.style(ui.Style {
-        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(l.text)
-        pad: ui.Insets { left: 4.0, top: 12.0, right: 0.0, bottom: 0.0 }
+        font: whole(ui.Font.sized(13.0, ui.FACE_SEMIBOLD)), color: .Some(l.text)
+        pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 }
     })
     v.text(key, title, st)
     v.describe_heading()
@@ -143,7 +146,7 @@ pub fn segments(mut v: ui.View<Msg>, l: Look, key: str, labels: [str], chosen: u
 
 /// A visible border for a text field, which has none of its own.
 pub fn framed(mut v: ui.View<Msg>, l: Look, body: |mut ui.View<Msg>| -> ()) {
-    let st = v.style(ui.Style { bg: .Some(l.raised_track()), radius: 6.0, pad: ui.Insets.all(1.0) })
+    let st = v.style(ui.Style { bg: .Some(l.raised_track()), radius: 7.0, border_w: 1.0, border: .Some(l.raised_track()), clip_children: true })
     v.row("frame", ui.Box { w: .Hug, style: st }) { mut v => body(mut v) }
 }
 

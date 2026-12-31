@@ -5,6 +5,8 @@ pub const EV_FRAME: u32 = 1
 pub const EV_MENU: u32 = 2
 pub const EV_PICKED: u32 = 3
 pub const EV_LOOK: u32 = 4
+/// This app came to the front (`touch` 1) or left it (0).
+pub const EV_FOCUS: u32 = 5
 
 @repr(C) @derive(Copy) pub struct Event {
     pub kind: u32 = 0
@@ -43,11 +45,13 @@ pub service Mac {
     fn front()
     fn fit(height: f32)
     fn allowed() -> u32
-    fn ask(which: u32)
+    fn ask()
     fn login() -> u32
     fn set_login(on: u32) -> u32
     fn is_dark() -> u32
     fn accent() -> u32
+    /// 1 when macOS is set to reduce motion.
+    fn calm() -> u32
     fn copy(text: [u8])
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32)
 }
@@ -78,11 +82,12 @@ pub extern service MacNative {
     fn front() = "eg_front"
     fn fit(height: f32) = "eg_fit"
     fn allowed() -> u32 = "eg_allowed"
-    fn ask(which: u32) = "eg_ask"
+    fn ask() = "eg_ask"
     fn login() -> u32 = "eg_login"
     fn set_login(on: u32) -> u32 = "eg_set_login"
     fn is_dark() -> u32 = "eg_is_dark"
     fn accent() -> u32 = "eg_accent"
+    fn calm() -> u32 = "eg_calm"
     fn copy(text: [u8]) = "eg_copy"
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) = "eg_screen"
 }
@@ -111,11 +116,12 @@ pub layer Mac.Live: Mac needs { MacNative } {
     fn front() { MacNative.front() }
     fn fit(height: f32) { MacNative.fit(height) }
     fn allowed() -> u32 { MacNative.allowed() }
-    fn ask(which: u32) { MacNative.ask(which) }
+    fn ask() { MacNative.ask() }
     fn login() -> u32 { MacNative.login() }
     fn set_login(on: u32) -> u32 { MacNative.set_login(on) }
     fn is_dark() -> u32 { MacNative.is_dark() }
     fn accent() -> u32 { MacNative.accent() }
+    fn calm() -> u32 { MacNative.calm() }
     fn copy(text: [u8]) { MacNative.copy(text) }
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) { MacNative.screen(mut x, mut y, mut w, mut h) }
 }

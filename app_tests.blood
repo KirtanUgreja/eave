@@ -59,12 +59,13 @@ layer FakeMac: Mac, FakeDesk {
     fn menu_bar(shown: u32, active: u32) {}
     fn front() {}
     fn fit(height: f32) { note(cell, "fit") }
-    fn allowed() -> u32 { 3 }
-    fn ask(which: u32) {}
+    fn allowed() -> u32 { 1 }
+    fn ask() {}
     fn login() -> u32 { 0 }
     fn set_login(on: u32) -> u32 { 1 }
     fn is_dark() -> u32 { 1 }
     fn accent() -> u32 { 0x0a7aff }
+    fn calm() -> u32 { 0 }
     fn copy(text: [u8]) {}
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) { x = 0.0; y = 0.0; w = 1440.0; h = 860.0 }
 }
@@ -390,7 +391,7 @@ test "every screen renders" {
                 let s = blank()
                 s.cfg.theme = theme
                 s.page = page
-                s.allowed = 3
+                s.allowed = 1
                 s.devices = 1
                 s.finger = .Some((0.95, 0.6))
                 shot(s, .Main, WIN_W, win_height(s), "$dir/${std.text.show(page)}-$theme.png")
@@ -400,8 +401,31 @@ test "every screen renders" {
         tuned.cfg.theme = 1
         tuned.edge = 2
         tuned.devices = 1
-        tuned.allowed = 3
+        tuned.allowed = 1
         shot(tuned, .Main, WIN_W, win_height(tuned), "$dir/tuned.png")
+        // Chosen corners, narrow strips and wide ones: nothing may show round the corner squares.
+        for i in 0..4u64 {
+            let c = blank()
+            c.cfg.theme = if i < 2 { 2 } else { 1 }
+            c.devices = 1
+            c.allowed = 1
+            c.corner = .Some(i)
+            for e in 0..4u64 { c.cfg.edges[e].width = if i % 2 == 0 { 0.04 } else { 0.2 } }
+            shot(c, .Main, WIN_W, win_height(c), "$dir/corner-$i.png")
+        }
+        // Every stop of the tour, before and after its move.
+        for allowed in [false, true] {
+            let stops = tour_stops(Settings.fresh(), allowed)
+            for at in 0..stops.len() {
+                for done in [false, true] {
+                    let t = Tour { stops: stops.clone(), at, t: 4.1, done, level: if done { 0.8 } else { 0.4 }, pick: 2, corner: 1 }
+                    let name = "$dir/tour-$allowed-$at-$done.png"
+                    let s = State { devices: 1, allowed: 1, tour: move t, ..blank() }
+                    if !allowed && at != 1 { continue }
+                    shot(s, .Main, WIN_W, 754.0, name)
+                }
+            }
+        }
         // Tall enough to show everything that normally scrolls.
         let long = blank()
         long.cfg.theme = 2
@@ -413,5 +437,153 @@ test "every screen renders" {
         s.hud = Hud { items: default_items(), at: 2 }
         let size = hud_size(s.cfg, 7)
         shot(s, .Hud, size.w, size.h, "$dir/hud.png")
+    }
+}
+
+test "a touch after a two-finger one is judged afresh, even if its lift was lost" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = with_maps()
+        let cmds = ui.Cmds.new<Msg>()
+        FakeDesk.set_front("com.example.editor")
+        FakeDesk.send(Event { kind: EV_FRAME, fingers: 1, touch: 7, x: 0.97, y: 0.5, key_ago: 9.0, move_ago: 9.0 })
+        FakeDesk.send(Event { kind: EV_FRAME, fingers: 2, touch: 7, x: 0.97, y: 0.5 })
+        update(mut s, .Wake, mut cmds)
+        assert s.now == ""
+        s.pointer = ui.app.Point { x: 1.0, y: 1.0 }
+        FakeDesk.set_front("com.apple.Maps")
+        FakeDesk.send(Event { kind: EV_FRAME, fingers: 1, touch: 8, x: 0.97, y: 0.5, key_ago: 9.0, move_ago: 9.0 })
+        update(mut s, .Wake, mut cmds)
+        assert s.now == "com.apple.Maps" && s.pointer.x == 10.0
+    }
+}
+
+test "the trackpad picture follows the finger only while this window is in front" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        let cmds = ui.Cmds.new<Msg>()
+        let down = Event { kind: EV_FRAME, fingers: 1, touch: 7, x: 0.5, y: 0.5 }
+        FakeDesk.send(down)
+        update(mut s, .Wake, mut cmds)
+        assert s.finger is .None
+        FakeDesk.send(Event { kind: EV_FOCUS, touch: 1 })
+        FakeDesk.send(down)
+        update(mut s, .Wake, mut cmds)
+        assert s.finger is .Some(_)
+        FakeDesk.send(Event { kind: EV_FOCUS })
+        update(mut s, .Wake, mut cmds)
+        assert s.finger is .None
+    }
+}
+
+test "the launcher's window exists only when it is needed" {
+    let s = blank()
+    assert !hud_wanted(s)
+    s.main_open = false
+    assert hud_wanted(s)
+    s.main_open = true
+    s.hud = Hud { items: default_items() }
+    assert hud_wanted(s)
+}
+
+test "a damaged process number launches nothing" {
+    provide { FakeMac } {
+        for target in ["99999999999999\t/A.app", "-4\t/A.app", "x\t/A.app"] {
+            launch(Item { id: 1, kind: .App, name: "A", target: target.clone() })
+        }
+        assert FakeDesk.log().is_empty()
+    }
+}
+
+test "players are added once, and the launcher stops at its limit" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        let cmds = ui.Cmds.new<Msg>()
+        let before = s.cfg.players.len()
+        for _i in 0..2u64 { FakeDesk.send(Event { kind: EV_PICKED, touch: 1 }) }
+        for _i in 0..60u64 { FakeDesk.send(Event { kind: EV_PICKED }) }
+        update(mut s, .Wake, mut cmds)
+        assert s.cfg.players.len() == before + 1 && s.cfg.items.len() == MAX_ITEMS
+    }
+}
+
+fn begin_tour() -> State needs { Mac, FakeDesk, std.sys.Fs } {
+    let s = blank()
+    let cmds = ui.Cmds.new<Msg>()
+    s.allowed = 1
+    FakeDesk.send(Event { kind: EV_FOCUS, touch: 1 })
+    update(mut s, .Wake, mut cmds)
+    update(mut s, .TourStart, mut cmds)
+    s
+}
+
+fn stop_of(s: State) -> Stop { if s.tour.on() { s.tour.stop() } else { .Welcome } }
+fn done_of(s: State) -> bool { s.tour.done }
+
+test "the tour is practised with real slides, and opens nothing" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = begin_tour()
+        let cmds = ui.Cmds.new<Msg>()
+        assert stop_of(s) == .Welcome
+        update(mut s, .TourGo(true), mut cmds)
+        assert stop_of(s) == .Slide(1)
+        // The wrong edge does not count, and leaves the brightness alone.
+        drag(mut s, 0.03, 0.1, 0.03, 0.9)
+        lift(mut s)
+        assert !done_of(s) && count(FakeDesk.log(), "media 2") == 0
+        drag(mut s, 0.97, 0.1, 0.97, 0.9)
+        lift(mut s)
+        assert done_of(s) && count(FakeDesk.log(), "media 0") > 20
+        update(mut s, .TourGo(true), mut cmds)
+        assert stop_of(s) == .Slide(0) && !done_of(s)
+        update(mut s, .TourGo(true), mut cmds)
+        drag(mut s, 0.1, 0.95, 0.62, 0.95)
+        assert s.hud.items.is_empty()
+        lift(mut s)
+        assert done_of(s)
+        update(mut s, .TourGo(true), mut cmds)
+        FakeDesk.set_front("com.apple.Safari")
+        drag(mut s, 0.1, 0.04, 0.9, 0.04)
+        lift(mut s)
+        assert done_of(s)
+        update(mut s, .TourGo(true), mut cmds)
+        assert stop_of(s) == .Corner
+        tap_twice(mut s, 0.95, 0.95)
+        assert done_of(s)
+        for x in FakeDesk.log() { assert !x.starts_with("open ") && !x.starts_with("key ") && !x.starts_with("switch") }
+        update(mut s, .TourGo(true), mut cmds)
+        update(mut s, .TourGo(true), mut cmds)
+        assert !s.tour.on() && s.cfg.toured
+        update(mut s, .Save, mut cmds)
+        assert load("cfg").toured
+    }
+}
+
+test "the tour teaches only the edges in use, asks for permission once, and works while paused" {
+    provide { FakeMac, std.sys.MemFs } {
+        let c = Settings.fresh()
+        c.edges[3].on = false
+        assert tour_stops(c, false) == [.Welcome, .Allow, .Slide(1), .Slide(0), .Slide(2), .Corner, .Finish]
+        let s = begin_tour()
+        let cmds = ui.Cmds.new<Msg>()
+        s.cfg.enabled = false
+        update(mut s, .TourGo(true), mut cmds)
+        drag(mut s, 0.97, 0.1, 0.97, 0.9)
+        assert done_of(s)
+        lift(mut s)
+        update(mut s, .TourGo(false), mut cmds)
+        assert stop_of(s) == .Welcome
+        update(mut s, .CloseMain, mut cmds)
+        assert !s.tour.on() && s.cfg.toured && !s.cfg.enabled
+    }
+}
+
+test "during the tour, slides work as usual once another app is in front" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = begin_tour()
+        let cmds = ui.Cmds.new<Msg>()
+        FakeDesk.send(Event { kind: EV_FOCUS })
+        update(mut s, .Wake, mut cmds)
+        drag(mut s, 0.1, 0.95, 0.62, 0.95)
+        assert !s.hud.items.is_empty()
     }
 }

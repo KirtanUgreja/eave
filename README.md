@@ -1,90 +1,78 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="128" alt="Edgeglide icon">
+<img src="docs/images/icon.png" width="120" alt="Edgeglide icon">
 
 # Edgeglide
 
-**Put the edges of your trackpad to work.**
+**Your trackpad has edges. Use them.**
 
 Slide one finger along an edge to change the volume or brightness, skip through a video, or open an app.
 
-`macOS 15+` · `Apple silicon` · `4 MB` · `Fully offline`
+`macOS 15+` · `Apple silicon` · `2.8 MB download` · `Fully offline` · `MIT`
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/edges-dark.png">
-  <img src="docs/images/edges-light.png" width="760" alt="The Edges page: the trackpad drawn to scale, with a named strip on each edge">
-</picture>
+<img src="docs/images/tour.gif" width="600" alt="The guided tour: sliding up for volume, choosing from the launcher, then double-tapping a corner">
 
-</div>
-
-## Four edges
-
-| Edge | Slide to |
-|---|---|
-| **Right** | Change the volume |
-| **Left** | Change the brightness |
-| **Bottom** | Skip through a video |
-| **Top** | Open the launcher |
-
-Any edge can do any of these, or nothing. The middle of the trackpad works as it always has.
-
-## Four corners
-
-Double-tap a corner to open an app, run a shortcut, mute, play or pause, take a screenshot or lock the screen.
-
-<div align="center">
-<img src="docs/images/corners.png" width="620" alt="The top left corner set to open Chrome">
-</div>
-
-## Different edges for different apps
-
-Give an app its own four edges. They take over while it is in front, and every other app keeps your usual ones.
-
-<div align="center">
-<img src="docs/images/apps.png" width="620" alt="Safari with its own edges">
-</div>
-
-## Launcher
-
-Slide to choose, lift to open. Fill it with apps, shortcuts and system actions, or let it switch between the apps you have open.
-
-<div align="center">
-<img src="docs/images/quick-launcher.png" width="520" alt="The launcher with Calendar chosen">
-<br><br>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-dark.png">
-  <img src="docs/images/launcher-light.png" width="49%" alt="Choosing what goes in the launcher">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
-  <img src="docs/images/settings-light.png" width="49%" alt="Settings for touch and look">
-</picture>
 </div>
 
 ## Install
 
-You need the Xcode Command Line Tools and [Blood](https://blood-lang.org) 0.0.28. From this folder:
+Paste this in Terminal:
 
 ```sh
-./bundle.sh
-open dist/Edgeglide.app
+curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/edgeglide/main/install.sh | sh
 ```
 
-Then press **Allow** when Edgeglide asks for Accessibility. That's it.
+Press **Allow** when it asks for Accessibility, its only permission. A short guided tour then shows you every move.
+
+Run the same line again to update. To remove it, end the line with `| sh -s -- --remove`.
+
+<sub>Apple has not checked this app, because that needs a paid developer account. [The script](install.sh) checks that the download is complete and signed by this project before it installs anything.</sub>
+
+## What it does
+
+| | |
+|---|---|
+| **Right edge** | Volume |
+| **Left edge** | Brightness |
+| **Bottom edge** | Skip through a video |
+| **Top edge** | Launcher: slide to choose, lift to open |
+| **Corners** | Double-tap to open an app, run a shortcut, mute, take a screenshot and more |
+
+Any edge can do any of these, or nothing. Each app can have its own edges. The middle of the trackpad works as it always has.
+
+<div align="center">
+<br>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/edges-dark.webp">
+  <img src="docs/images/edges-light.webp" width="49%" alt="The Edges page, with the trackpad drawn to scale">
+</picture>
+<img src="docs/images/corners.webp" width="49%" alt="The top left corner set to open Google Chrome">
+<br><br>
+<img src="docs/images/quick-launcher.webp" width="520" alt="The launcher with Calendar chosen">
+</div>
 
 ## Private by design
 
-No account, no tracking, no network code. Edgeglide notices *when* you type, to ignore stray touches, but never *which* key.
+- **No internet.** When it starts, Edgeglide asks macOS to refuse it every network connection until it quits. A shortcut you add runs in Apple's own app, so that can still go online.
+- **No keyboard access.** It asks how long ago you last typed, never what.
+- **Asleep until you touch an edge.** It uses almost no CPU at rest, and lets go of the trackpad while your Mac is locked.
+
+## Build it yourself
+
+You need the Xcode Command Line Tools and [Blood](https://blood-lang.org) 0.0.28.
+
+```sh
+./bundle.sh && open dist/Edgeglide.app
+```
 
 ## More
 
-- [Using Edgeglide](docs/using.md): settings and fixes
-- [How it works](docs/how-it-works.md): the code, in one page
+[Using Edgeglide](docs/using.md) · [How it works](docs/how-it-works.md)
 
 <div align="center"><sub>
 
-Written in [Blood](https://github.com/anomalyco/blood). Inspired by [Rimlet](https://www.rimlet.app), and not affiliated with it.
+MIT licence. Written in [Blood](https://github.com/anomalyco/blood). Inspired by [Rimlet](https://www.rimlet.app), and not affiliated with it.
 
 </sub></div>

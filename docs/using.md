@@ -1,5 +1,9 @@
 # Using Edgeglide
 
+## Forgot a move?
+
+Choose **Guided Tour** from the menu bar icon, or **Settings → Start Tour**. It shows each move and waits for you to make it. The volume and brightness really change; nothing opens.
+
 ## Set up an edge
 
 Open **Edges** and click a strip on the trackpad. Choose what it does, then its direction, speed and size. The strips are drawn to scale, so you can see exactly where a slide counts.
@@ -18,8 +22,8 @@ On **Edges**, press **Add App…** and choose it. It starts with a copy of your 
 
 | Problem | Try |
 |---|---|
-| Nothing happens | Check the switch at the top right, then **Settings → Permissions**. If **Only work while I hold** is set, hold that key. |
-| It is allowed, but still nothing | In System Settings, turn Edgeglide off and on under Accessibility. |
+| Nothing happens | Check the switch at the top right, then **Settings → Permission**. If **Only work while I hold** is set, hold that key. |
+| It is allowed, but still nothing | In System Settings → Accessibility, remove Edgeglide with **−**, then press **Allow** in the app again. |
 | An edge reacts by accident | Choose **Strict** in Settings, make the edge narrower, or require a key. |
 | An edge reacts too late | Lower **Starts after sliding**, or choose **Off** for accidental touches. |
 | A video does not skip | Add the player under **Settings → Skip video**. It must use the arrow keys. |
@@ -27,4 +31,4 @@ On **Edges**, press **Add App…** and choose it. It starts with a copy of your 
 
 ## Remove it
 
-Quit Edgeglide and delete the app. Your settings are in `~/Library/Application Support/Edgeglide`.
+Quit Edgeglide and delete the app, or run the install line with `| sh -s -- --remove` at the end. Your settings are in `~/Library/Application Support/Edgeglide`.

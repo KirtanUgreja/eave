@@ -1,6 +1,7 @@
 // The macOS half of Edgeglide: only what Blood cannot reach by itself.
 // Touch frames arrive on a private framework thread, go through a small ring, and wake the
-// Blood loop through a pipe. Everything else here runs on the main thread, except the event taps.
+// Blood loop through a pipe. Everything else here runs on the main thread, except the event tap.
+// At rest nothing here runs: no timers, no listeners, and no trackpad while no edge needs it.
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <IOKit/IOKitLib.h>
@@ -13,9 +14,10 @@
 #include <os/lock.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <unistd.h>
 
-enum { EV_FRAME = 1, EV_MENU = 2, EV_PICKED = 3, EV_LOOK = 4 };
+enum { EV_FRAME = 1, EV_MENU = 2, EV_PICKED = 3, EV_LOOK = 4, EV_FOCUS = 5 };
 
 // Mirrors `edgeglide.sys.Event`.
 typedef struct {
@@ -86,13 +88,33 @@ void eg_drain(void) {
     while (g_pipe[0] >= 0 && read(g_pipe[0], buf, sizeof buf) > 0) {}
 }
 
+// ---- the seal --------------------------------------------------------------------------------------
+
+extern int sandbox_init(const char *profile, uint64_t flags, char **error);
+
+// Has macOS refuse this process any network use, any child process, and any write in the home folder
+// outside its own settings, for as long as it runs. It cannot be undone, not even by code that got in.
+static bool seal(const char *home_dir) {
+    char home[PATH_MAX];
+    if (!home_dir || !realpath(home_dir, home) || strpbrk(home, "\"\\")) return false;
+    NSString *h = @(home);
+    NSString *profile = [NSString stringWithFormat:@"(version 1)(allow default)"
+        "(deny network-outbound (remote ip \"*:*\"))(deny network-inbound (local ip \"*:*\"))"
+        "(deny network-bind (local ip \"*:*\"))(deny process-exec*)(deny process-fork)"
+        "(deny file-write* (subpath \"%@\"))"
+        "(allow file-write* (subpath \"%@/Library/Application Support/Edgeglide\")"
+        " (subpath \"%@/Library/Caches\") (subpath \"%@/Library/Saved Application State\"))", h, h, h, h];
+    return sandbox_init(profile.UTF8String, 0, NULL) == 0;
+}
+
 // ---- pointer hold and typing clock --------------------------------------------------------------
 
-#define OWN_EVENT 0x45444745  // marks events this app posts, so they never count as typing
-static _Atomic double g_last_key = -100, g_last_move = -100, g_last_click = -100, g_last_frame = 0;
+static _Atomic double g_last_frame = 0, g_own_key = -100;
 static _Atomic bool g_hold = false;
 static CGPoint g_hold_at;
-static CFMachPortRef g_move_tap, g_key_tap;
+static CFMachPortRef _Atomic g_move_tap;
+static CFRunLoopRef _Atomic g_tap_loop;
+static CFRunLoopTimerRef _Atomic g_watch;
 
 static double now_s(void) {
     static mach_timebase_info_data_t tb;
@@ -100,10 +122,52 @@ static double now_s(void) {
     return (double)mach_absolute_time() * tb.numer / tb.denom / 1e9;
 }
 
+// Seconds since a kind of input. macOS keeps this clock, so nothing here ever sees a key.
+static double since(CGEventType type) {
+    return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, type);
+}
+
+static float since_typing(double now) {
+    double ago = since(kCGEventKeyDown);
+    // The arrow keys this app presses are not typing.
+    return fabs(now - ago - atomic_load(&g_own_key)) < 0.05 ? 100 : (float)ago;
+}
+
 static void release_pointer(void) {
     if (!atomic_exchange(&g_hold, false)) return;
-    if (g_move_tap) CGEventTapEnable(g_move_tap, false);
+    CFMachPortRef tap = atomic_load(&g_move_tap);
+    if (tap) CGEventTapEnable(tap, false);
     CGAssociateMouseAndMouseCursorPosition(true);
+}
+
+static CGEventRef on_move(CGEventTapProxy p, CGEventType type, CGEventRef e, void *u) {
+    (void)p; (void)u;
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        if (atomic_load(&g_hold)) CGEventTapEnable(atomic_load(&g_move_tap), true);
+        return e;
+    }
+    return atomic_load(&g_hold) ? NULL : e;
+}
+
+// Runs on the tap thread. The tap is on only while a slide holds the pointer still.
+static void make_tap(void) {
+    if (atomic_load(&g_move_tap) || !AXIsProcessTrusted()) return;
+    CFMachPortRef tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
+        CGEventMaskBit(kCGEventMouseMoved), on_move, NULL);
+    if (!tap) return;
+    CGEventTapEnable(tap, atomic_load(&g_hold));
+    CFRunLoopSourceRef s = CFMachPortCreateRunLoopSource(NULL, tap, 0);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), s, kCFRunLoopCommonModes);
+    CFRelease(s);
+    atomic_store(&g_move_tap, tap);
+}
+
+// Permission may arrive while the app runs.
+static void want_tap(void) {
+    CFRunLoopRef loop = atomic_load(&g_tap_loop);
+    if (atomic_load(&g_move_tap) || !loop) return;
+    CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{ make_tap(); });
+    CFRunLoopWakeUp(loop);
 }
 
 void eg_hold(uint32_t on, float x, float y) {
@@ -112,7 +176,8 @@ void eg_hold(uint32_t on, float x, float y) {
     CGWarpMouseCursorPosition(g_hold_at);
     if (atomic_exchange(&g_hold, true)) return;
     CGAssociateMouseAndMouseCursorPosition(false);
-    if (g_move_tap) CGEventTapEnable(g_move_tap, true);
+    CFMachPortRef tap = atomic_load(&g_move_tap);
+    if (tap) CGEventTapEnable(tap, true); else want_tap();
 }
 
 void eg_pointer(float *x, float *y) {
@@ -122,73 +187,33 @@ void eg_pointer(float *x, float *y) {
     *x = (float)p.x; *y = (float)p.y;
 }
 
-static CGEventRef on_move(CGEventTapProxy p, CGEventType type, CGEventRef e, void *u) {
-    (void)p; (void)u;
-    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
-        if (atomic_load(&g_hold)) CGEventTapEnable(g_move_tap, true);
-        return e;
-    }
-    return atomic_load(&g_hold) ? NULL : e;
+static void watch_again(double in_s) {
+    CFRunLoopTimerRef w = atomic_load(&g_watch);
+    if (w) CFRunLoopTimerSetNextFireDate(w, CFAbsoluteTimeGetCurrent() + in_s);
 }
 
-// Notes only WHEN a key, a button or the pointer was used. Never which key.
-static CGEventRef on_input(CGEventTapProxy p, CGEventType type, CGEventRef e, void *u) {
-    (void)p; (void)u;
-    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
-        CGEventTapEnable(g_key_tap, true);
-        return e;
-    }
-    if (CGEventGetIntegerValueField(e, kCGEventSourceUserData) == OWN_EVENT) return e;
-    bool click = type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown;
-    atomic_store(type == kCGEventKeyDown ? &g_last_key : click ? &g_last_click : &g_last_move, now_s());
-    return e;
-}
+static bool touch_in_use(void);
+static void cancel_touch(void);
 
+// Touch frames stop when the trackpad sleeps or unplugs: never leave the pointer frozen or a slide
+// unfinished. Armed only while a finger is on an edge.
 static void watchdog(CFRunLoopTimerRef t, void *u) {
     (void)t; (void)u;
-    // Touch frames stop when the trackpad sleeps or unplugs: never leave the pointer frozen.
-    if (atomic_load(&g_hold) && now_s() - atomic_load(&g_last_frame) > 0.3) release_pointer();
-}
-
-static void make_taps(void) {
-    if (!g_key_tap) {
-        g_key_tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionListenOnly,
-            CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventMouseMoved) |
-            CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventRightMouseDown), on_input, NULL);
-        if (g_key_tap) {
-            CFRunLoopSourceRef s = CFMachPortCreateRunLoopSource(NULL, g_key_tap, 0);
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), s, kCFRunLoopCommonModes);
-            CFRelease(s);
-        }
-    }
-    if (!g_move_tap) {
-        g_move_tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
-            CGEventMaskBit(kCGEventMouseMoved), on_move, NULL);
-        if (g_move_tap) {
-            CGEventTapEnable(g_move_tap, false);
-            CFRunLoopSourceRef s = CFMachPortCreateRunLoopSource(NULL, g_move_tap, 0);
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), s, kCFRunLoopCommonModes);
-            CFRelease(s);
-        }
-    }
-}
-
-static void retry_taps(CFRunLoopTimerRef t, void *u) {
-    (void)t; (void)u;
-    if ((!g_key_tap || !g_move_tap) && AXIsProcessTrusted()) make_taps();  // allowed while running
+    if (!touch_in_use()) return;
+    double quiet = now_s() - atomic_load(&g_last_frame);
+    if (quiet > 0.3) release_pointer();
+    if (quiet > 1) cancel_touch(); else watch_again(0.2);
 }
 
 static void *tap_thread(void *arg) {
     (void)arg;
-    pthread_setname_np("edgeglide.taps");
+    pthread_setname_np("edgeglide.tap");
     @autoreleasepool {
-        if (AXIsProcessTrusted()) make_taps();
-        CFRunLoopTimerRef a = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 0.2, 0.2, 0, 0, watchdog, NULL);
-        CFRunLoopTimerRef b = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 2, 2, 0, 0, retry_taps, NULL);
-        CFRunLoopTimerSetTolerance(a, 0.1);
-        CFRunLoopTimerSetTolerance(b, 1);
-        CFRunLoopAddTimer(CFRunLoopGetCurrent(), a, kCFRunLoopCommonModes);
-        CFRunLoopAddTimer(CFRunLoopGetCurrent(), b, kCFRunLoopCommonModes);
+        const double never = 1e10;
+        atomic_store(&g_watch, CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + never, never, 0, 0, watchdog, NULL));
+        CFRunLoopAddTimer(CFRunLoopGetCurrent(), atomic_load(&g_watch), kCFRunLoopCommonModes);
+        make_tap();
+        atomic_store(&g_tap_loop, CFRunLoopGetCurrent());
         CFRunLoopRun();
     }
     return NULL;
@@ -198,21 +223,37 @@ static void *tap_thread(void *arg) {
 
 // Band widths, left/right/top/bottom, as a share of the trackpad; 0 turns one off.
 static _Atomic float g_band[4];
-static _Atomic bool g_live = false;
+// Bit per corner in use: top left, top right, bottom left, bottom right.
+static _Atomic uint32_t g_corners;
+static _Atomic float g_corner_w, g_corner_h;
+// The Edges page is open; this app is in front.
+static bool g_live, g_focus;
+static _Atomic bool g_show;  // both, so the whole trackpad is drawn as it is touched
+static bool g_dark, g_away;  // the screens sleep; another user is logged in
+static _Atomic bool g_locked;
+
+static void sync_devices(void);
 
 void eg_bands(float l, float r, float t, float b, uint32_t live) {
     atomic_store(&g_band[0], l); atomic_store(&g_band[1], r);
     atomic_store(&g_band[2], t); atomic_store(&g_band[3], b);
-    atomic_store(&g_live, live != 0);
+    g_live = live != 0;
+    want_tap();
+    sync_devices();
 }
-
-// Bit per corner in use: top left, top right, bottom left, bottom right.
-static _Atomic uint32_t g_corners;
-static _Atomic float g_corner_w, g_corner_h;
 
 void eg_corners(uint32_t mask, float w, float h) {
     atomic_store(&g_corner_w, w); atomic_store(&g_corner_h, h);
     atomic_store(&g_corners, mask);
+}
+
+static bool screen_locked(void) {
+    CFDictionaryRef d = CGSessionCopyCurrentDictionary();
+    if (!d) return true;  // no session of our own to act in
+    CFTypeRef v = CFDictionaryGetValue(d, CFSTR("CGSSessionScreenIsLocked"));
+    bool on = v && CFGetTypeID(v) == CFBooleanGetTypeID() ? CFBooleanGetValue(v) : v != NULL;
+    CFRelease(d);
+    return on;
 }
 
 static bool in_corner(float x, float y) {
@@ -227,44 +268,82 @@ static bool in_band(float x, float y) {
            y > 1 - atomic_load(&g_band[2]) || y < atomic_load(&g_band[3]);
 }
 
+static os_unfair_lock g_touch_lock = OS_UNFAIR_LOCK_INIT;
+// The touch in progress. `sending` from an edge until the lift; `muted` once more fingers join.
+static struct { MTDeviceRef dev; int32_t id; bool down, sending, muted, wide; float key_ago, move_ago; double sent; } st;
+
+static bool touch_in_use(void) {
+    os_unfair_lock_lock(&g_touch_lock);
+    bool on = st.sending && !st.wide;
+    os_unfair_lock_unlock(&g_touch_lock);
+    return on;
+}
+
+// Ends a touch whose lift will never arrive, without committing it.
+static void cancel_touch(void) {
+    os_unfair_lock_lock(&g_touch_lock);
+    bool tell = st.sending;
+    st.down = st.sending = false;
+    os_unfair_lock_unlock(&g_touch_lock);
+    if (!tell) return;
+    push((EgEvent){.kind = EV_FRAME, .fingers = 2});
+    push((EgEvent){.kind = EV_FRAME});
+}
+
 static int on_frame(MTDeviceRef dev, MTTouch *touches, int n, double ts, int frame) {
     (void)frame;
     // One finger that began in a band is the only thing worth waking the app for.
-    static struct { MTDeviceRef dev; int32_t id; bool down, sending; float key_ago, move_ago; } st;
-    static os_unfair_lock lk = OS_UNFAIR_LOCK_INIT;
-    double now = now_s();
-    atomic_store(&g_last_frame, now);
     int down = 0;
-    MTTouch *f = NULL;
+    MTTouch *f = NULL, *same = NULL;
     for (int i = 0; i < n; i++) {
-        if (touches[i].state == 4 || touches[i].state == 5) { down++; if (!f) f = &touches[i]; }
+        if (touches[i].state != 4 && touches[i].state != 5) continue;
+        down++;
+        if (!f) f = &touches[i];
+        if (touches[i].identifier == st.id) same = &touches[i];
     }
     EgEvent e = {.kind = EV_FRAME, .fingers = (uint32_t)down, .t = ts};
-    bool send = false;
-    os_unfair_lock_lock(&lk);
-    if (st.down && st.dev != dev && down == 0) { os_unfair_lock_unlock(&lk); return 0; }
+    bool send = false, landed = false;
+    double now = now_s();
+    os_unfair_lock_lock(&g_touch_lock);
+    if (st.down && st.dev != dev && down == 0) { os_unfair_lock_unlock(&g_touch_lock); return 0; }
+    atomic_store(&g_last_frame, now);
     if (down == 0) {
+        // Always told, or the app would take the next touch for this one.
         send = st.sending;
         st.down = st.sending = false;
-        e.move_ago = (float)(now - atomic_load(&g_last_click));  // on a lift: was the trackpad pressed?
+        if (send) e.move_ago = (float)fmin(since(kCGEventLeftMouseDown), since(kCGEventRightMouseDown));  // pressed in?
     } else {
         if (!st.down || st.dev != dev) {
+            float x = f->normalized.pos.x, y = f->normalized.pos.y;
+            bool edge = in_band(x, y);
             st.down = true;
             st.dev = dev;
             st.id = f->identifier;
-            st.key_ago = (float)(now - atomic_load(&g_last_key));
-            st.move_ago = (float)(now - atomic_load(&g_last_move));
-            st.sending = atomic_load(&g_live) || in_band(f->normalized.pos.x, f->normalized.pos.y);
+            st.muted = false;
+            st.wide = !edge;
+            st.sent = 0;
+            st.sending = (edge || atomic_load(&g_show)) && !atomic_load(&g_locked) && !screen_locked();
+            if (st.sending) { st.key_ago = since_typing(now); st.move_ago = (float)since(kCGEventMouseMoved); }
+            landed = st.sending && edge;
+            same = f;
         }
-        send = st.sending;
-        if (down > 1 && !atomic_load(&g_live)) st.sending = false;  // the recogniser gives up; so do we
+        // Another finger, or one that took the first one's place, makes it something else.
+        if (!same) { same = f; if (down < 2) e.fingers = 2; }
+        send = st.sending && !st.muted;
+        if (e.fingers > 1) st.muted = true;
+        // Only drawing the finger needs far fewer frames than following a slide.
+        if (send && st.wide && e.fingers == 1) {
+            send = atomic_load(&g_show) && now - st.sent >= 1.0 / 30;
+            if (send) st.sent = now;
+        }
         e.touch = (uint32_t)st.id;
-        e.x = f->normalized.pos.x;
-        e.y = f->normalized.pos.y;
+        e.x = same->normalized.pos.x;
+        e.y = same->normalized.pos.y;
         e.key_ago = st.key_ago;
         e.move_ago = st.move_ago;
     }
-    os_unfair_lock_unlock(&lk);
+    os_unfair_lock_unlock(&g_touch_lock);
+    if (landed) watch_again(0.2);
     if (send) {
         CGEventFlags fl = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
         e.mods = ((fl & kCGEventFlagMaskShift) ? 1u : 0) | ((fl & kCGEventFlagMaskControl) ? 2u : 0) |
@@ -275,7 +354,7 @@ static int on_frame(MTDeviceRef dev, MTTouch *touches, int n, double ts, int fra
     return 0;
 }
 
-static CFArrayRef g_devices;
+static CFArrayRef g_devices;  // open while not NULL
 static uint32_t g_device_count;
 
 static void close_devices(void) {
@@ -287,21 +366,40 @@ static void close_devices(void) {
     }
     CFRelease(g_devices);
     g_devices = NULL;
+    release_pointer();
+    cancel_touch();
 }
 
-static void open_devices(void) {
+// Counts the trackpads, and starts listening to them if asked.
+static void find_devices(bool listen) {
     if (!mt.list) return;
     close_devices();
     g_device_count = 0;
-    g_devices = mt.list();
-    for (CFIndex i = 0; g_devices && i < CFArrayGetCount(g_devices); i++) {
-        MTDeviceRef d = (MTDeviceRef)CFArrayGetValueAtIndex(g_devices, i);
+    CFArrayRef all = mt.list();
+    for (CFIndex i = 0; all && i < CFArrayGetCount(all); i++) {
+        MTDeviceRef d = (MTDeviceRef)CFArrayGetValueAtIndex(all, i);
         int w = 0, h = 0;
         if (mt.surface) mt.surface(d, &w, &h);
         if (w <= h) continue;  // a Magic Mouse is taller than wide
-        mt.add(d, on_frame);
-        if (mt.start(d, 0) == 0) g_device_count++;
+        if (listen) mt.add(d, on_frame);
+        if (!listen || mt.start(d, 0) == 0) g_device_count++;
     }
+    if (listen) g_devices = all; else if (all) CFRelease(all);
+}
+
+static bool devices_wanted(void) {
+    if (g_dark || g_away || atomic_load(&g_locked)) return false;
+    if (atomic_load(&g_show) || atomic_load(&g_corners)) return true;
+    for (int i = 0; i < 4; i++) if (atomic_load(&g_band[i]) > 0) return true;
+    return false;
+}
+
+// Lets go of the trackpad whenever no touch could matter: paused, locked, asleep, or every edge off.
+static void sync_devices(void) {
+    atomic_store(&g_show, g_live && g_focus);
+    bool want = devices_wanted();
+    if (want && !g_devices) find_devices(true);
+    if (!want) close_devices();
 }
 
 uint32_t eg_devices(void) { return g_device_count; }
@@ -310,7 +408,9 @@ static void reopen_soon(void) {
     static uint64_t gen;
     uint64_t mine = ++gen;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if (mine == gen) open_devices();
+        if (mine != gen) return;
+        find_devices(devices_wanted());
+        push((EgEvent){.kind = EV_LOOK});
     });
 }
 
@@ -321,8 +421,38 @@ static void on_plug(void *u, io_iterator_t it) {
     reopen_soon();
 }
 
+// These reach an app that is not in front only when asked to arrive at once.
+static void on_lock(CFNotificationCenterRef c, void *u, CFStringRef name, const void *o, CFDictionaryRef i) {
+    (void)c; (void)u; (void)o; (void)i;
+    // Any app can send this, so an unlock is believed only when macOS agrees.
+    bool locked = CFEqual(name, CFSTR("com.apple.screenIsLocked")) || screen_locked();
+    atomic_store(&g_locked, locked);
+    sync_devices();
+    static int tries;
+    if (!locked) { tries = 0; return; }
+    if (CFEqual(name, CFSTR("com.apple.screenIsLocked")) || ++tries > 5) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        on_lock(NULL, NULL, CFSTR("com.apple.screenIsUnlocked"), NULL, NULL);
+    });
+}
+
+static void on_theme(CFNotificationCenterRef c, void *u, CFStringRef name, const void *o, CFDictionaryRef i) {
+    (void)c; (void)u; (void)name; (void)o; (void)i;
+    push((EgEvent){.kind = EV_LOOK});
+}
+
+static void note_state(NSNotificationCenter *c, NSNotificationName name, bool *flag, bool value) {
+    [c addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        (void)n;
+        *flag = value;
+        sync_devices();
+        if (flag == &g_focus) push((EgEvent){.kind = EV_FOCUS, .touch = value});
+    }];
+}
+
 int32_t eg_start(void) {
     if (g_pipe[0] >= 0) return g_pipe[0];
+    if (!seal(getenv("HOME"))) NSLog(@"Edgeglide could not seal itself off from the network");
     if (pipe(g_pipe) != 0) return -1;
     for (int i = 0; i < 2; i++) {
         fcntl(g_pipe[i], F_SETFL, O_NONBLOCK);
@@ -338,7 +468,7 @@ int32_t eg_start(void) {
         mt.surface = dlsym(h, "MTDeviceGetSensorSurfaceDimensions");
         if (mt.add && mt.remove && mt.start && mt.stop) mt.list = dlsym(h, "MTDeviceCreateList");
     }
-    open_devices();
+    find_devices(false);  // `eg_bands` opens them once an edge needs it
     pthread_t th;
     if (pthread_create(&th, NULL, tap_thread, NULL) == 0) pthread_detach(th);
 
@@ -354,6 +484,17 @@ int32_t eg_start(void) {
     }
     [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidWakeNotification object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { (void)n; reopen_soon(); }];
+    note_state(NSWorkspace.sharedWorkspace.notificationCenter, NSWorkspaceScreensDidSleepNotification, &g_dark, true);
+    note_state(NSWorkspace.sharedWorkspace.notificationCenter, NSWorkspaceScreensDidWakeNotification, &g_dark, false);
+    note_state(NSWorkspace.sharedWorkspace.notificationCenter, NSWorkspaceSessionDidResignActiveNotification, &g_away, true);
+    note_state(NSWorkspace.sharedWorkspace.notificationCenter, NSWorkspaceSessionDidBecomeActiveNotification, &g_away, false);
+    note_state(NSNotificationCenter.defaultCenter, NSApplicationDidBecomeActiveNotification, &g_focus, true);
+    note_state(NSNotificationCenter.defaultCenter, NSApplicationDidResignActiveNotification, &g_focus, false);
+    CFNotificationCenterRef dc = CFNotificationCenterGetDistributedCenter();
+    CFNotificationSuspensionBehavior now = CFNotificationSuspensionBehaviorDeliverImmediately;
+    CFNotificationCenterAddObserver(dc, NULL, on_lock, CFSTR("com.apple.screenIsLocked"), NULL, now);
+    CFNotificationCenterAddObserver(dc, NULL, on_lock, CFSTR("com.apple.screenIsUnlocked"), NULL, now);
+    CFNotificationCenterAddObserver(dc, NULL, on_theme, CFSTR("AppleInterfaceThemeChangedNotification"), NULL, now);
     return g_pipe[0];
 }
 
@@ -369,7 +510,6 @@ void eg_media_key(uint32_t key, uint32_t fine) {
             subtype:8 data1:((NSInteger)key << 16) | (state << 8) data2:-1];
         CGEventRef c = e.CGEvent;
         if (!c) return;
-        CGEventSetIntegerValueField(c, kCGEventSourceUserData, OWN_EVENT);
         CGEventPost(kCGHIDEventTap, c);
     }
 }
@@ -382,9 +522,9 @@ void eg_key(uint32_t code, uint32_t mods) {
         CGEventRef e = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)code, !up);
         if (!e) return;
         CGEventSetFlags(e, f);
-        CGEventSetIntegerValueField(e, kCGEventSourceUserData, OWN_EVENT);
         CGEventPost(kCGHIDEventTap, e);
         CFRelease(e);
+        if (!up) atomic_store(&g_own_key, now_s());
     }
 }
 
@@ -465,6 +605,7 @@ uint32_t eg_open_app(uint32_t i, uint8_t *out, size_t cap) {
 }
 
 void eg_switch_to(int32_t pid) {
+    if (pid <= 0) return;
     NSRunningApplication *a = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
     [a unhide];
     // Opening the bundle also brings back an app whose windows are all closed.
@@ -512,7 +653,7 @@ uint32_t eg_run_shortcut(const uint8_t *p, size_t n) {
 static NSStatusItem *g_item;
 static EgMenu *g_menu;
 
-// Menu tags: 1 settings, 2 gestures on or off, 3 quit.
+// Menu tags: 1 settings, 2 gestures on or off, 3 quit, 4 guided tour.
 void eg_menu_bar(uint32_t shown, uint32_t active) {
     if (!g_menu) {
         g_menu = [EgMenu new];
@@ -524,10 +665,6 @@ void eg_menu_bar(uint32_t shown, uint32_t active) {
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
                 note_app(n.userInfo[NSWorkspaceApplicationKey]);
             }];
-        [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"AppleInterfaceThemeChangedNotification"
-            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
-                (void)n; push((EgEvent){.kind = EV_LOOK});
-            }];
     }
     if (!shown) {
         if (g_item) { [NSStatusBar.systemStatusBar removeStatusItem:g_item]; g_item = nil; }
@@ -536,12 +673,12 @@ void eg_menu_bar(uint32_t shown, uint32_t active) {
     if (!g_item) {
         g_item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
         NSMenu *m = [NSMenu new];
-        NSArray *titles = @[@"Settings…", @"Gestures", @"Quit Edgeglide"];
+        NSArray *titles = @[@"Settings…", @"Guided Tour", @"Gestures", @"Quit Edgeglide"];
         for (NSUInteger i = 0; i < titles.count; i++) {
-            if (i == 2) [m addItem:NSMenuItem.separatorItem];
-            NSMenuItem *it = [m addItemWithTitle:titles[i] action:@selector(pick:) keyEquivalent:@[@",", @"", @"q"][i]];
+            if (i == 3) [m addItem:NSMenuItem.separatorItem];
+            NSMenuItem *it = [m addItemWithTitle:titles[i] action:@selector(pick:) keyEquivalent:@[@",", @"", @"", @"q"][i]];
             it.target = g_menu;
-            it.tag = (NSInteger)i + 1;
+            it.tag = (NSInteger[]){1, 4, 2, 3}[i];
         }
         g_item.menu = m;
     }
@@ -600,20 +737,12 @@ void eg_clear(void) {
 
 void eg_front(void) { [NSApp activateIgnoringOtherApps:YES]; }
 
-// Bit 0 Accessibility, bit 1 Input Monitoring.
-uint32_t eg_allowed(void) {
-    return (AXIsProcessTrusted() ? 1u : 0) | (CGPreflightListenEventAccess() ? 2u : 0);
-}
+uint32_t eg_allowed(void) { return AXIsProcessTrusted(); }
 
-void eg_ask(uint32_t which) {
-    if (which == 0) {
-        AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES});
-    } else {
-        CGRequestListenEventAccess();
-    }
-    NSString *pane = which == 0 ? @"Privacy_Accessibility" : @"Privacy_ListenEvent";
+void eg_ask(void) {
+    AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES});
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:
-        [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:pane]]];
+        @"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
 }
 
 uint32_t eg_login(void) { return SMAppService.mainAppService.status == SMAppServiceStatusEnabled; }
@@ -626,6 +755,8 @@ uint32_t eg_set_login(uint32_t on) {
 uint32_t eg_is_dark(void) {
     return [[NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] isEqualToString:@"Dark"];
 }
+
+uint32_t eg_calm(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
 
 uint32_t eg_accent(void) {
     NSColor *c = [NSColor.controlAccentColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];

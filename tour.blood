@@ -1,0 +1,437 @@
+/// The guided tour: a dark stage where a ghost finger shows each move and the real one repeats it.
+/// It teaches the edges as they are set up now. Volume and brightness really change; nothing opens.
+namespace edgeglide
+
+@derive(Copy, Eq, Show) pub enum Stop { Welcome, Allow, Slide(u64), Corner, Finish }
+
+pub struct Tour {
+    pub stops: Vec<Stop> = []
+    pub at: u64 = 0
+    /// Seconds since this stop began.
+    pub t: f32 = 0.0
+    /// The move was made.
+    pub done: bool = false
+    /// How far the finger has slid here, and the level or place it moved to, from 0 to 1.
+    pub moved: f32 = 0.0
+    pub level: f32 = 0.5
+    pub pick: u64 = 0
+    pub corner: u64 = 0
+    /// The needed key is down.
+    pub held: bool = false
+}
+
+pub fn Tour.on(t: Tour) -> bool { !t.stops.is_empty() }
+
+pub fn Tour.stop(t: Tour) -> Stop { t.stops[t.at] }
+
+/// Every edge in use gets a stop, in the order people meet them.
+pub fn tour_stops(cfg: Settings, allowed: bool) -> Vec<Stop> {
+    let out: Vec<Stop> = [.Welcome]
+    if !allowed { out.push(.Allow) }
+    for i in [1u64, 0, 2, 3] { if cfg.edges[i].on { out.push(.Slide(i)) } }
+    out.push(.Corner)
+    out.push(.Finish)
+    out
+}
+
+/// The tour is on screen and in front, so touches are practice.
+pub fn State.touring(s: State) -> bool { s.tour.on() && s.main_open && s.focused }
+
+/// The settings the tour practises with: as they are, but never paused, and with every corner awake.
+pub fn State.practice(s: State) -> Settings { Settings { enabled: true, open_apps: false, ..s.cfg.clone() } }
+
+pub fn State.start_tour(mut s: State) needs { Mac } {
+    s.drop_slide()
+    s.tour = Tour { stops: tour_stops(s.cfg, s.allowed == 1), t: if s.calm { 60.0 } else { 0.0 } }
+    s.show_main()
+    Mac.fit(win_height(s))
+}
+
+pub fn State.end_tour(mut s: State) needs { Mac } {
+    s.drop_slide()
+    s.tour = Tour {}
+    s.cfg.toured = true
+    s.page = .Trackpad
+    s.finger = .None
+}
+
+pub fn State.tour_go(mut s: State, forward: bool) needs { Mac } {
+    if !s.tour.on() { return }
+    let at = s.tour.at
+    let next = if forward { at + 1 } else if at > 0 { at - 1 } else { 0 }
+    if next >= s.tour.stops.len() { s.end_tour(); return }
+    Mac.hold(0, 0.0, 0.0)
+    s.stepper = Stepper {}
+    s.tour = Tour { stops: s.tour.stops.clone(), at: next, t: if s.calm { 60.0 } else { 0.0 } }
+}
+
+const ENOUGH: f32 = 0.3
+
+/// One step of a practised move.
+pub fn State.rehearse(mut s: State, did: Move, tapped: Option<u64>, mods: u32) needs { Mac } {
+    if !s.tour.on() { return }
+    let need = key_bits(s.cfg.need_key)
+    s.tour.held = need != 0 && mods & need == need
+    let want: u64 = if s.tour.stop() is .Slide(i) { i } else { 9 }
+    match did {
+        .Began { edge, forward: _ } => {
+            s.stepper = Stepper {}
+            if s.cfg.keep_pointer { Mac.hold(1, s.pointer.x, s.pointer.y) }
+            if edge_ix(edge) == want { s.tour.moved = 0.0 }
+        }
+        .Slid { edge, by } => if edge_ix(edge) == want {
+            let e = s.cfg.edges[want]
+            let way = if e.reversed { -by } else { by }
+            s.tour.moved += std.f32.abs(by)
+            match e.action {
+                .Volume | .Brightness => {
+                    s.tour.level = ui.clamp01(s.tour.level + way * e.sens / 0.9)
+                    let up: u32 = if e.action == .Volume { 0 } else { 2 }
+                    press(steps(mut s.stepper, way * e.sens, FINE_STEP), up, up + 1)
+                }
+                .Video => s.tour.level = ui.clamp01(s.tour.level + way * e.sens * 0.6)
+                .Launcher => {
+                    let n = steps(mut s.stepper, way, s.cfg.spacing)
+                    let last = std.num.max(tour_items(s.cfg).len(), 1) - 1
+                    let to = std.num.clamp(s.tour.pick.to_i64() + n, 0, last.to_i64()).to_u64()
+                    if to != s.tour.pick && s.cfg.haptics { Mac.haptic() }
+                    s.tour.pick = to
+                }
+            }
+            if s.tour.moved >= ENOUGH && e.action != .Launcher { s.tour.done = true }
+        }
+        .Ended(edge) => {
+            Mac.hold(0, 0.0, 0.0)
+            if edge_ix(edge) == want && s.tour.moved > 0.0 { s.tour.done = true }
+        }
+        .Dropped(_) => Mac.hold(0, 0.0, 0.0)
+        .Nothing => {}
+    }
+    if s.tour.stop() == .Corner && tapped is .Some(c) {
+        if s.cfg.haptics { Mac.haptic() }
+        s.tour.corner = c
+        s.tour.done = true
+    }
+}
+
+/// What the practice launcher shows: the first few of the list, or the usual ones if it is empty.
+fn tour_items(cfg: Settings) -> Vec<Item> {
+    let all = if cfg.items.is_empty() { default_items() } else { cfg.items.clone() }
+    while all.len() > 7 { let _ = all.pop() ?? break }
+    all
+}
+
+// ---- drawing ------------------------------------------------------------------------------------
+
+const STAGE_W: f32 = 720.0
+const TP_W: f32 = 460.0
+const TP_H: f32 = 282.0
+const RIM: f32 = 34.0
+
+fn wave(x: f32) -> f32 { 0.5 + 0.5 * std.f32.sin(x) }
+
+/// From 0 to 1 over `span` seconds after `delay`, easing out.
+fn come(t: f32, delay: f32, span: f32) -> f32 {
+    let u = ui.clamp01((t - delay) / span)
+    1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u)
+}
+
+fn ease(u: f32) -> f32 { let x = ui.clamp01(u); x * x * (3.0 - 2.0 * x) }
+
+/// A shape at a place on a stack.
+fn put_at(mut v: ui.View<Msg>, key: str, n: u64, x: f32, y: f32, w: f32, h: f32, st: ui.Style) {
+    let style = v.style(st)
+    v.col_at(key, n, ui.Box { h: .Fill, pad: ui.Insets { left: std.num.max(x, 0.0), top: std.num.max(y, 0.0), right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.rect("shape", ui.Box { w: fixed(w), h: fixed(h), style })
+    }
+}
+
+fn dot(mut v: ui.View<Msg>, key: str, n: u64, x: f32, y: f32, d: f32, c: ui.Color) {
+    put_at(mut v, key, n, x - d * 0.5, y - d * 0.5, d, d, ui.Style { bg: .Some(c), corners: .Circle })
+}
+
+/// Words that rise into place.
+fn rising(mut v: ui.View<Msg>, key: str, seen: f32, height: f32, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { opacity: seen, group_opacity: true })
+    let top = 14.0 * (1.0 - seen)
+    v.col(key, ui.Box { h: fixed(height), align: .Center, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 }, style: st }) { mut v => body(mut v) }
+}
+
+fn verb(e: EdgeCfg, i: u64) -> str {
+    let way = if i < 2 { if e.reversed { "down" } else { "up" } } else if e.reversed { "left" } else { "right" }
+    match e.action {
+        .Volume => "Slide $way for louder"
+        .Brightness => "Slide $way for brighter"
+        .Video => "Slide $way to skip ahead"
+        .Launcher => "Slide to choose, lift to open"
+    }
+}
+
+const SIDE: [str; 4] = ["left", "right", "top", "bottom"]
+
+fn words_for(s: State, t: Tour) -> (str, str) {
+    let key = if s.cfg.need_key > 0 { "Hold ${KEY_SIGNS[s.cfg.need_key]}, then rest" } else { "Rest" }
+    match t.stop() {
+        .Welcome => ("Your trackpad has edges.", "Now they do something. Let's try each one, with your own finger.")
+        .Allow => if t.done { ("That's all it needs.", "Edgeglide can now press the volume and brightness keys for you.") }
+            else { ("First, one permission.", "Accessibility lets a slide press the volume and brightness keys. Nothing else is asked for.") }
+        .Slide(i) => {
+            let e = s.cfg.edges[i]
+            if t.done {
+                match e.action {
+                    .Volume => ("That's your volume.", "It really changed. Slide back to where you like it.")
+                    .Brightness => ("That's your screen.", "It really changed. Slide back to where you like it.")
+                    .Video => ("That's skipping.", "It works in the video app or browser in front of you.")
+                    .Launcher => {
+                        let items = tour_items(s.cfg)
+                        ("You chose ${items[std.num.min(t.pick, items.len() - 1)].name}.", "Outside this tour, lifting your finger opens it. A second finger cancels.")
+                    }
+                }
+            } else { (verb(e, i), "$key one finger on the ${SIDE[i]} edge of your trackpad, and slide.") }
+        }
+        .Corner => if t.done { ("Two light taps.", "Give each corner an app or an action on the Edges page.") }
+            else { ("Double-tap a corner", "${if s.cfg.need_key > 0 { "Hold ${KEY_SIGNS[s.cfg.need_key]}, then tap" } else { "Tap" }} twice, lightly. Don't press the trackpad in.") }
+        .Finish => ("You're ready.", "Close the window and Edgeglide keeps working. It sleeps until you touch an edge.")
+    }
+}
+
+/// A point on the rim, `u` of the way round from the top left, clockwise.
+fn on_rim(u: f32) -> (f32, f32) {
+    let w = TP_W - RIM
+    let h = TP_H - RIM
+    let d = (u - std.f32.floor(u)) * 2.0 * (w + h)
+    let o = RIM * 0.5
+    if d < w { return (o + d, o) }
+    if d < w + h { return (o + w, o + d - w) }
+    if d < 2.0 * w + h { return (o + w - (d - w - h), o + h) }
+    (o, o + h - (d - 2.0 * w - h))
+}
+
+fn rim_strip(mut v: ui.View<Msg>, i: u64, c: ui.Color, glow: f32) {
+    let upright = i < 2
+    let x: f32 = if i == 1 { TP_W - RIM } else { 0.0 }
+    let y: f32 = if i == 3 { TP_H - RIM } else { 0.0 }
+    let w = if upright { RIM } else { TP_W }
+    let h = if upright { TP_H } else { RIM }
+    put_at(mut v, "rim", i, x, y, w, h, ui.Style { bg: .Some(c.with_alpha(0.08 + 0.82 * glow)) })
+    if glow > 0.02 {
+        // Light falling inward from the lit edge.
+        let deep: f32 = 110.0
+        let near = c.with_alpha(0.34 * glow)
+        let far = c.with_alpha(0.0)
+        let first = i == 0 || i == 2
+        let g = ui.Gradient { from: if first { near } else { far }, to: if first { far } else { near }, vertical: !upright }
+        put_at(mut v, "glow", i,
+            if i == 0 { RIM } else if i == 1 { TP_W - RIM - deep } else { 0.0 }, if i == 2 { RIM } else if i == 3 { TP_H - RIM - deep } else { 0.0 }
+            if upright { deep } else { TP_W }, if upright { TP_H } else { deep }, ui.Style { gradient: .Some(g) })
+    }
+}
+
+fn finger_at(mut v: ui.View<Msg>, key: str, x: f32, y: f32, alpha: f32, press: f32) {
+    let white = rgb(0xffffff)
+    dot(mut v, key, 0, x, y, 62.0, white.with_alpha(0.10 * alpha))
+    let d = 40.0 - 6.0 * press
+    put_at(mut v, key, 1, x - d * 0.5, y - d * 0.5, d, d, ui.Style {
+        bg: .Some(white.with_alpha((0.55 + 0.35 * press) * alpha)), corners: .Circle, border_w: 2.0, border: .Some(white.with_alpha(alpha))
+    })
+}
+
+/// The ghost finger making this stop's move, over and over until the real one lands.
+fn ghost(mut v: ui.View<Msg>, l: Look, s: State, t: Tour) {
+    match t.stop() {
+        .Slide(i) => {
+            let u = if s.calm { 0.45 } else { let c = t.t / 2.8; c - std.f32.floor(c) }
+            let alpha = ease(u / 0.12) * (1.0 - ease((u - 0.72) / 0.12))
+            let go = ease((u - 0.14) / 0.52)
+            let e = s.cfg.edges[i]
+            let k = if e.reversed { 1.0 - go } else { go }
+            for n in 0..7u64 {
+                let lag = std.num.max(go - n.to_f32() * 0.045, 0.0)
+                let q = if e.reversed { 1.0 - lag } else { lag }
+                let p = ghost_place(i, q)
+                dot(mut v, "trail", n, p.0, p.1, 34.0 - n.to_f32() * 3.0, l.accent.with_alpha(0.28 * alpha * (1.0 - n.to_f32() / 7.0)))
+            }
+            let p = ghost_place(i, k)
+            finger_at(mut v, "ghost", p.0, p.1, alpha * 0.9, 0.0)
+        }
+        .Corner => {
+            let c = t.t / 2.2
+            let round = std.f32.floor(c)
+            let u = if s.calm { 0.2 } else { c - round }
+            let i = if s.calm { 0u64 } else { round.to_u64() % 4 }
+            let x: f32 = if i % 2 == 0 { 34.0 } else { TP_W - 34.0 }
+            let y: f32 = if i < 2 { 34.0 } else { TP_H - 34.0 }
+            let press = 0.0f32
+            for n in 0..2u64 {
+                let at = 0.16 + 0.18 * n.to_f32()
+                let since = (u - at) / 0.34
+                press = std.num.max(press, 1.0 - std.num.min(std.f32.abs(u - at) / 0.06, 1.0))
+                if since > 0.0 && since < 1.0 {
+                    let d = 40.0 + 64.0 * ease(since)
+                    put_at(mut v, "ring", n, x - d * 0.5, y - d * 0.5, d, d, ui.Style { corners: .Circle, border_w: 2.0, border: .Some(l.accent.with_alpha(1.0 - since)) })
+                }
+            }
+            finger_at(mut v, "ghost", x, y, ease(u / 0.1) * (1.0 - ease((u - 0.7) / 0.15)), press)
+        }
+        _ => {}
+    }
+}
+
+fn ghost_place(i: u64, k: f32) -> (f32, f32) {
+    match i {
+        0 => (RIM * 0.5 + 4.0, TP_H - 50.0 - (TP_H - 100.0) * k)
+        1 => (TP_W - RIM * 0.5 - 4.0, TP_H - 50.0 - (TP_H - 100.0) * k)
+        2 => (70.0 + (TP_W - 140.0) * k, RIM * 0.5 + 4.0)
+        _ => (70.0 + (TP_W - 140.0) * k, TP_H - RIM * 0.5 - 4.0)
+    }
+}
+
+fn stage_pad(mut v: ui.View<Msg>, l: Look, s: State, t: Tour) {
+    let plate = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: rgb(0x37333d), to: rgb(0x221f27), vertical: true }), radius: 26.0, border_w: 1.0, border: .Some(rgb(0x5a5563))
+        clip_children: true, shadow_blur: 40.0, shadow_dy: 18.0, shadow_alpha: 0.5
+    })
+    let lap = if s.calm { 0.1 } else { t.t * 0.16 }
+    let roaming = t.stop() == .Welcome || t.stop() == .Finish
+    v.stack("stage_pad", ui.Box { w: fixed(TP_W), h: fixed(TP_H), style: plate }) { mut v =>
+        for i in 0..4u64 {
+            let glow: f32 = match t.stop() {
+                .Slide(at) => if at == i { if t.done { 1.0 } else { 0.55 + 0.3 * wave(t.t * 3.0) } } else { 0.0 }
+                .Finish => 0.55 * come(t.t, 0.3 + 0.18 * i.to_f32(), 0.6)
+                _ => 0.0
+            }
+            rim_strip(mut v, i, l.accent, glow)
+        }
+        if t.stop() == .Corner && t.done {
+            let x: f32 = if t.corner % 2 == 0 { 0.0 } else { TP_W - 62.0 }
+            let y: f32 = if t.corner < 2 { 0.0 } else { TP_H - 62.0 }
+            put_at(mut v, "hit", 0, x, y, 62.0, 62.0, ui.Style { bg: .Some(l.accent) })
+        }
+        if roaming {
+            for n in 0..22u64 {
+                let k = 1.0 - n.to_f32() / 22.0
+                let p = on_rim(lap - n.to_f32() * 0.0075)
+                dot(mut v, "comet", n, p.0, p.1, 8.0 + 20.0 * k, l.accent.with_alpha(0.5 * k * k * come(t.t, 0.5, 0.8)))
+            }
+            let p = on_rim(lap)
+            dot(mut v, "head", 0, p.0, p.1, 18.0, rgb(0xffffff).with_alpha(come(t.t, 0.5, 0.8)))
+        }
+        if t.stop() == .Finish {
+            for i in 0..4u64 { recap(mut v, l, s, i, come(t.t, 0.5 + 0.18 * i.to_f32(), 0.6)) }
+        }
+        if s.finger is .Some(f) { finger_at(mut v, "real", ui.clamp01(f.0) * TP_W, (1.0 - ui.clamp01(f.1)) * TP_H, 1.0, 1.0) }
+        else if !t.done { ghost(mut v, l, s, t) }
+    }
+}
+
+/// What an edge does, named beside it on the last screen.
+fn recap(mut v: ui.View<Msg>, l: Look, s: State, i: u64, seen: f32) {
+    let e = s.cfg.edges[i]
+    let gap = RIM + 14.0
+    let pad = ui.Insets {
+        left: if i == 0 { gap } else { 0.0 }, right: if i == 1 { gap } else { 0.0 }, top: if i == 2 { gap } else { 0.0 }, bottom: if i == 3 { gap } else { 0.0 }
+    }
+    let st = v.style(ui.Style { opacity: seen, group_opacity: true })
+    let x: ui.Align = match i { 0 => .Start, 1 => .End, _ => .Center }
+    let y: ui.Justify = match i { 2 => .Start, 3 => .End, _ => .Center }
+    v.col_at("recap", i, ui.Box { h: .Fill, align: x, justify: y, pad, style: st }) { mut v =>
+        v.row("words", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+            symbol(mut v, "icon", ACTION_ICONS[doing(e)], 15.0, l.text)
+            v.text("name", ACTION_NAMES[doing(e)], ink(mut v, 14.0, ui.FACE_SEMIBOLD, l.text))
+        }
+    }
+}
+
+/// What the move changes, shown large under the trackpad.
+fn effect(mut v: ui.View<Msg>, l: Look, s: State, t: Tour) {
+    let .Slide(i) = t.stop() else { return }
+    match s.cfg.edges[i].action {
+        .Volume | .Brightness => {
+            let loud = s.cfg.edges[i].action == .Volume
+            let x = v.spring("level", t.level, motion.SNAP)
+            v.row("meter", ui.Box { w: .Hug, h: fixed(64.0), align: .Center, gap: 5.0 }) { mut v =>
+                symbol(mut v, "icon", if loud { if x < 0.02 { "speaker.slash.fill" } else { "speaker.wave.2.fill" } } else { "sun.max.fill" }, if loud { 24.0 } else { 18.0 + 12.0 * x }, l.text)
+                v.spacer("gap", fixed(8.0), fixed(1.0))
+                for n in 0..28u64 {
+                    let k = (n.to_f32() + 0.5) / 28.0
+                    let lit = ui.clamp01((x - k) * 28.0 + 0.5)
+                    let shape = if loud { 0.35 + 0.65 * wave(n.to_f32() * 0.9 + if s.calm { 0.0 } else { t.t * 5.0 }) * lit } else { 0.3 + 0.7 * k }
+                    let bar = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(rgb(0x3a3640), l.accent, lit)), corners: .Capsule })
+                    v.col_ix(n, ui.Box { w: fixed(6.0), h: fixed(12.0 + 44.0 * shape), style: bar }) { mut _v => }
+                }
+            }
+        }
+        .Video => {
+            let x = v.spring("level", t.level, motion.SETTLE)
+            let film = v.style(ui.Style { bg: .Some(rgb(0x17151b)), radius: 10.0, clip_children: true })
+            v.stack("film", ui.Box { w: fixed(380.0), h: fixed(64.0), style: film }) { mut v =>
+                for n in 0..14u64 {
+                    // A long ribbon of frames, from dusk to night, passing under the playhead.
+                    let k = n.to_f32() / 13.0
+                    let left = 190.0 + (n.to_f32() - 14.0 * x) * 66.0
+                    if left > 0.0 && left < 320.0 {
+                        let g = ui.Gradient { from: ui.Color.mix_srgb(rgb(0xf08a5d), rgb(0x3a3f8f), k), to: ui.Color.mix_srgb(rgb(0x7a2f5b), rgb(0x12142e), k), vertical: true }
+                        put_at(mut v, "frame", n, left, 6.0, 60.0, 52.0, ui.Style { gradient: .Some(g), radius: 5.0 })
+                    }
+                }
+                put_at(mut v, "head", 0, 189.0, 0.0, 3.0, 64.0, ui.Style { bg: .Some(rgb(0xffffff)) })
+            }
+        }
+        .Launcher => {
+            let items = tour_items(s.cfg)
+            let shelf = v.style(ui.Style { bg: .Some(rgb(0x2b2830)), radius: 24.0, corners: .Squircle, border_w: 1.0, border: .Some(rgb(0x4a4552)) })
+            v.row("shelf", ui.Box { w: fixed(items.len().to_f32() * 58.0 + 20.0), h: fixed(76.0), style: shelf }) { mut v =>
+                draw_row(mut v, l, Settings { show_name: false, ..s.cfg.clone() }, items, std.num.min(t.pick, items.len() - 1), 58.0)
+            }
+        }
+    }
+}
+
+pub fn draw_tour(mut v: ui.View<Msg>, s: State, t: Tour) {
+    let l = look(Settings { theme: 2, ..s.cfg.clone() }, true, s.sys_accent)
+    let stage = v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(0x231d29), to: rgb(0x0c0a0f), vertical: true }) })
+    let say = words_for(s, t)
+    let last = t.stop() == .Finish
+    let seen = come(t.t, 0.05, 0.55)
+    v.col("tour", ui.Box { h: .Fill, align: .Center, style: stage }) { mut v =>
+        v.row("top", ui.Box { h: fixed(62.0), align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            v.spacer("lights", fixed(110.0), fixed(1.0))
+            v.space()
+            v.row("dots", ui.Box { w: .Hug, align: .Center, gap: 7.0 }) { mut v =>
+                v.describe_label("Step ${t.at + 1} of ${t.stops.len()}")
+                for i in 0..t.stops.len() {
+                    let on = i == t.at
+                    let st = v.style(ui.Style { bg: .Some(if on { rgb(0xffffff) } else if i < t.at { l.accent } else { rgb(0x4a4552) }), corners: .Capsule })
+                    v.col_ix(i, ui.Box { w: fixed(if on { 22.0 } else { 7.0 }), h: fixed(7.0), style: st }) { mut _v => }
+                }
+            }
+            v.space()
+            v.row("skip", ui.Box { w: fixed(110.0), justify: .End }) { mut v => if !last { button(mut v, l, "skip", "Skip Tour", false, .TourEnd) } }
+        }
+        v.space()
+        rising(mut v, "say", seen, 96.0) { mut v =>
+            v.row("line", ui.Box { justify: .Center, align: .Center, gap: 10.0 }) { mut v =>
+                if t.done { symbol(mut v, "ok", "checkmark.circle.fill", 28.0, l.accent) }
+                v.text("title", say.0, ink(mut v, 34.0, ui.FACE_BOLD, l.text))
+                v.describe_heading()
+            }
+            v.spacer("gap", fixed(1.0), fixed(8.0))
+            v.row("more", ui.Box { justify: .Center }) { mut v => v.text("detail", say.1, ink(mut v, 15.0, ui.FACE_REGULAR, l.muted)) }
+        }
+        v.spacer("g1", fixed(1.0), fixed(22.0))
+        stage_pad(mut v, l, s, t)
+        v.spacer("g2", fixed(1.0), fixed(20.0))
+        v.col("effect", ui.Box { h: fixed(84.0), align: .Center, justify: .Center }) { mut v =>
+            if t.stop() == .Allow && !t.done { button(mut v, l, "allow", "Open System Settings…", true, .Allow) }
+            else if last { v.text("again", "See this again any time: menu bar icon, then Guided Tour.", ink(mut v, 13.0, ui.FACE_REGULAR, l.muted)) }
+            else { effect(mut v, l, s, t) }
+        }
+        v.space()
+        v.row("foot", ui.Box { h: fixed(64.0), align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+            if t.at > 0 { button(mut v, l, "back", "Back", false, .TourGo(false)) }
+            let ready = t.done || t.stop() == .Welcome || last
+            button(mut v, l, "next", if last { "Start Using Edgeglide" } else if t.stop() == .Welcome { "Begin" } else if ready { "Next" } else { "Not Now" }, ready, .TourGo(true))
+        }
+        v.spacer("floor", fixed(1.0), fixed(14.0))
+    }
+}

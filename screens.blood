@@ -19,9 +19,10 @@ pub fn action_ix(a: Action) -> u64 {
 
 /// The height the window needs so that its page fits: the other pages are long, and scroll.
 pub fn win_height(s: State) -> f32 {
+    if s.tour.on() { return 754.0 }
     if s.page != .Trackpad { return 660.0 }
     // The row of apps grows a line for every four.
-    716.0 + 38.0 * ((s.cfg.apps.len() + 5) / 4).to_f32() + if s.devices == 0 || s.allowed & 1 == 0 { 66.0 } else { 0.0 }
+    716.0 + 38.0 * ((s.cfg.apps.len() + 5) / 4).to_f32() + if s.devices == 0 || s.allowed == 0 { 76.0 } else { 0.0 }
 }
 
 fn doing(e: EdgeCfg) -> u64 { if e.on { action_ix(e.action) } else { OFF } }
@@ -40,6 +41,7 @@ pub fn sentence(e: EdgeCfg, upright: bool) -> str {
 }
 
 pub fn draw_main(s: State, mut v: ui.View<Msg>) {
+    if s.tour.on() { draw_tour(mut v, s, s.tour); return }
     let l = look(s.cfg, s.sys_dark, s.sys_accent)
     v.col("root", ui.Box { h: .Fill }) { mut v =>
         top_bar(mut v, l, s)
@@ -108,13 +110,18 @@ fn edges_page(mut v: ui.View<Msg>, l: Look, s: State) {
             heading(mut v, l, "Edges for $name", "$about${if s.cfg.need_key > 0 { " Hold ${KEY_SIGNS[s.cfg.need_key]} to slide." } else { "" }}")
             button(mut v, l, "remove", "Remove Setup", false, .RemoveOwn)
         }
-    } else { heading(mut v, l, "Slide one finger along an edge of your trackpad", detail) }
+    } else {
+        v.row("own", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            heading(mut v, l, "Slide one finger along an edge of your trackpad", detail)
+            button(mut v, l, "tour", "Guided Tour", false, .TourStart)
+        }
+    }
     if s.devices == 0 {
         card(mut v, l, "none") { mut v => row(mut v, l, "row", "No trackpad found", "Connect a Magic Trackpad, or open the lid.") { mut _v => } }
-    } else if s.allowed & 1 == 0 {
+    } else if s.allowed == 0 {
         card(mut v, l, "warn") { mut v =>
             row(mut v, l, "ax", "Edgeglide needs your permission", "Allow Accessibility, so a slide can press the volume, brightness and arrow keys.") { mut v =>
-                button(mut v, l, "allow", "Allow…", true, .Allow(0))
+                button(mut v, l, "allow", "Allow…", true, .Allow)
             }
         }
     }
@@ -180,10 +187,15 @@ fn State.touched(s: State) -> u64 {
 
 const PAD_W: f32 = 380.0
 const PAD_H: f32 = 232.0
+/// The curve of its corners, just inside the border.
+const PAD_R: f32 = 17.0
+/// A corner's reach on that picture, in whole points.
+const SQUARE_W: f32 = 50.0
+const SQUARE_H: f32 = 48.0
 
 /// The trackpad from above, to scale, with your finger on it while you touch the real one.
 fn pad(mut v: ui.View<Msg>, l: Look, s: State, touched: u64) {
-    let plate = v.style(ui.Style { bg: .Some(l.card), radius: 18.0, corners: .Squircle, border_w: 1.0, border: .Some(l.line), clip_children: true })
+    let plate = v.style(ui.Style { bg: .Some(l.card), radius: PAD_R + 1.0, border_w: 1.0, border: .Some(l.line), clip_children: true })
     v.stack("pad", ui.Box { w: fixed(PAD_W), h: fixed(PAD_H), style: plate }) { mut v =>
         // The chosen strip goes last, so it is whole where two of them cross.
         for i in 0..4u64 { if i != s.edge { strip(mut v, l, s, i, touched == i) } }
@@ -204,14 +216,32 @@ fn pad(mut v: ui.View<Msg>, l: Look, s: State, touched: u64) {
 fn strip(mut v: ui.View<Msg>, l: Look, s: State, i: u64, touched: bool) {
     let e = s.cfg.edge(s.view, i)
     let upright = i < 2
-    let thick = e.width * if upright { PAD_W } else { PAD_H }
+    let thick = std.f32.round(e.width * if upright { PAD_W } else { PAD_H })
     let color = if !e.on { l.muted.with_alpha(0.25) } else if (i == s.edge && s.corner is .None) || touched { l.accent } else { l.accent.with_alpha(0.4) }
     let st = v.style(ui.Style { bg: .Some(color), hover_bg: .Some(if e.on { l.accent } else { l.muted.with_alpha(0.4) }) })
-    v.col_at("strip", i, ui.Box { h: .Fill, align: if i == 1 { .End } else { .Start }, justify: if i == 3 { .End } else { .Start } }) { mut v =>
+    let align: ui.Align = if i == 1 { .End } else { .Start }
+    let justify: ui.Justify = if i == 3 { .End } else { .Start }
+    // Nothing is drawn under the corner squares: its colour would show round their edges.
+    let ends = if upright { ui.Insets.xy(0.0, SQUARE_H) } else { ui.Insets.xy(SQUARE_W, 0.0) }
+    v.col_at("strip", i, ui.Box { h: .Fill, pad: ends, align, justify }) { mut v =>
         v.row("zone", ui.Box { w: if upright { fixed(thick) } else { .Fill }, h: if upright { .Fill } else { fixed(thick) }, style: st }) { mut v =>
             v.on_click(.Choose(.Edge, i))
             v.describe_label(EDGE_NAMES[i])
             v.describe_radio(i == s.edge && s.corner is .None)
+        }
+    }
+    // A strip wider than the squares goes on beside them.
+    let more = thick - if upright { SQUARE_W } else { SQUARE_H }
+    if more <= 0.0 { return }
+    let past = ui.Insets {
+        left: if i == 0 { SQUARE_W } else { 0.0 }, right: if i == 1 { SQUARE_W } else { 0.0 }
+        top: if i == 2 { SQUARE_H } else { 0.0 }, bottom: if i == 3 { SQUARE_H } else { 0.0 }
+    }
+    for far in 0..2u64 {
+        let a: ui.Align = if upright { align } else if far == 1 { .End } else { .Start }
+        let j: ui.Justify = if !upright { justify } else if far == 1 { .End } else { .Start }
+        v.col_at("beside", i * 2 + far, ui.Box { h: .Fill, pad: past, align: a, justify: j }) { mut v =>
+            v.rect("zone", ui.Box { w: fixed(if upright { more } else { SQUARE_W }), h: fixed(if upright { SQUARE_H } else { more }), style: st })
         }
     }
 }
@@ -246,12 +276,17 @@ fn corner_square(mut v: ui.View<Msg>, l: Look, s: State, i: u64) {
     let it = s.cfg.corners[i].clone()
     let empty = it.target.is_empty()
     let on = s.corner == .Some(i)
+    // Outside, the trackpad's own curve. Inside, a softer one, unless a wide strip would leave a gap there.
+    let across = SQUARE_W - s.cfg.edge(s.view, i % 2).width * PAD_W
+    let down = SQUARE_H - s.cfg.edge(s.view, 2 + i / 2).width * PAD_H
+    let r = std.num.clamp(std.num.min(across, down), 0.0, 12.0)
+    let radii = match i { 0 => ui.CornerRadii.new(PAD_R, 0.0, r, 0.0), 1 => ui.CornerRadii.new(0.0, PAD_R, 0.0, r), 2 => ui.CornerRadii.new(0.0, r, 0.0, PAD_R), _ => ui.CornerRadii.new(r, 0.0, PAD_R, 0.0) }
     let st = v.style(ui.Style {
-        bg: .Some(if on { l.accent } else { l.control }), hover_bg: .Some(if on { l.accent } else { l.hover }), radius: 12.0, corners: .Squircle
-        border_w: 2.0, border: .Some(if on { rgb(0xffffff) } else { l.line })
+        bg: .Some(if on { l.accent } else { l.control }), hover_bg: .Some(if on { l.accent } else { l.hover }), radii: .Some(radii)
+        border_w: if on { 2.0 } else { 0.0 }, border: .Some(rgb(0xffffff))
     })
     v.col_at("corner", i, ui.Box { h: .Fill, align: if i % 2 == 1 { .End } else { .Start }, justify: if i > 1 { .End } else { .Start } }) { mut v =>
-        v.row("square", ui.Box { w: fixed(CORNER_W * PAD_W), h: fixed(CORNER_H * PAD_H), align: .Center, justify: .Center, style: st }) { mut v =>
+        v.row("square", ui.Box { w: fixed(SQUARE_W), h: fixed(SQUARE_H), align: .Center, justify: .Center, style: st }) { mut v =>
             v.on_click(.PickCorner(i))
             v.describe_label("${CORNER_NAMES[i]}: ${if empty { "Nothing" } else { it.name }}")
             v.describe_radio(on)
@@ -307,7 +342,7 @@ fn tile(mut v: ui.View<Msg>, l: Look, i: u64, name: str, icon: str, on: bool, mo
         border_w: 1.0, border: .Some(if on { l.accent } else { l.line })
     })
     let words = ink(mut v, 12.5, ui.FACE_MEDIUM, fg)
-    v.row_ix(i, ui.Box { w: fixed((INNER_W - 16.0) / 3.0), h: fixed(36.0), align: .Center, justify: .Center, gap: 6.0, style: st }) { mut v =>
+    v.row_ix(i, ui.Box { w: fixed((INNER_W - 16.0) / 3.0), h: fixed(50.0), align: .Center, justify: .Center, gap: 6.0, style: st }) { mut v =>
         v.on_click(move msg)
         v.describe_label("Double tap: $name")
         v.describe_radio(on)
@@ -502,6 +537,9 @@ fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
     }
     heading(mut v, l, "Settings", "These apply to every edge. Everything is saved on this Mac only.")
 
+    card(mut v, l, "guide") { mut v =>
+        row(mut v, l, "tour", "Guided tour", "Forgot a move? Practise each one on your own trackpad.") { mut v => button(mut v, l, "play", "Start Tour", true, .TourStart) }
+    }
     section(mut v, l, "s1", "Touch")
     card(mut v, l, "touch") { mut v =>
         row(mut v, l, "guard", "Ignore accidental touches", about_guard) { mut v =>
@@ -537,15 +575,13 @@ fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
     section(mut v, l, "s4", "Skip video")
     card(mut v, l, "video") { mut v => players(mut v, l, s) }
 
-    section(mut v, l, "s5", "Permissions")
+    section(mut v, l, "s5", "Permission")
     card(mut v, l, "permissions") { mut v =>
-        permission(mut v, l, "ax", "Accessibility", "Presses the volume, brightness and arrow keys for you.", s.allowed & 1 != 0, 0)
-        line(mut v, l, "l0")
-        permission(mut v, l, "input", "Input Monitoring", "Notices that you just typed, never which key.", s.allowed & 2 != 0, 1)
+        permission(mut v, l, "ax", "Accessibility", "Presses the volume, brightness and arrow keys for you.", s.allowed == 1)
     }
 
     let small = ink(mut v, 12.0, ui.FACE_REGULAR, l.muted)
-    v.row("foot", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets { left: 4.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+    v.row("foot", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets { left: 0.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.text("version", "Edgeglide $VERSION. Works offline.", small)
         v.space()
         button(mut v, l, "copy", "Copy Details for Support", false, .CopySupport)
@@ -586,8 +622,8 @@ fn players(mut v: ui.View<Msg>, l: Look, s: State) {
     row(mut v, l, "add", "Add another player", "It must use the left and right arrow keys to skip.") { mut v => button(mut v, l, "add", "Add App…", false, .AddPlayer) }
 }
 
-fn permission(mut v: ui.View<Msg>, l: Look, key: str, title: str, detail: str, on: bool, which: u32) {
+fn permission(mut v: ui.View<Msg>, l: Look, key: str, title: str, detail: str, on: bool) {
     row(mut v, l, key, title, detail) { mut v =>
-        if on { symbol(mut v, "ok", "checkmark.circle.fill", 17.0, l.accent) } else { button(mut v, l, "allow", "Allow", true, .Allow(which)) }
+        if on { symbol(mut v, "ok", "checkmark.circle.fill", 17.0, l.accent) } else { button(mut v, l, "allow", "Allow", true, .Allow) }
     }
 }

@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Edgeglide for Mac</title>
+<meta name="description" content="Slide along the edges of your Mac's trackpad to change volume and brightness, skip through a video or open an app. Free, open source and fully offline.">
+<meta property="og:title" content="Edgeglide: your trackpad has edges">
+<meta property="og:description" content="Slide along them for volume, brightness, video and apps. Free, open source and fully offline.">
+<meta property="og:image" content="https://kirtanugreja.github.io/edgeglide/images/icon.png">
+<meta name="theme-color" content="#2b1636">
+<link rel="icon" href="images/icon.webp">
+<style>
+:root{color-scheme:dark;--night:#160c1d;--plum:#2b1636;--ink:#fff6ee;--soft:#d9c3cf;--rose:#dc2f5b;--apricot:#f7ac6c}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--night);color:var(--ink);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(38px,5vw,64px);line-height:1.02;letter-spacing:-.035em;font-weight:750;text-wrap:balance}
+h2{font-size:clamp(30px,3.6vw,46px);line-height:1.06;letter-spacing:-.03em;font-weight:720;text-wrap:balance}
+h3{font-size:20px;line-height:1.3;letter-spacing:-.01em}
+a{color:inherit;text-underline-offset:3px}
+img,video{display:block;max-width:100%;height:auto}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.band{padding-block:clamp(64px,9vw,128px);padding-inline:max(5vw,20px)}
+.in{max-width:1160px;margin-inline:auto}
+.soft{color:var(--soft)}
+
+/* first screen: the sea is what the trackpad controls */
+.hero{position:relative;min-height:min(100svh,900px);display:flex;flex-direction:column;isolation:isolate;background:linear-gradient(#2b1636,#a23a5c 58%,#26122e 59%)}
+#sea{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+nav{display:flex;align-items:center;gap:6px 26px;padding:18px max(5vw,20px);font-size:15px}
+nav .logo{display:flex;align-items:center;gap:10px;font-weight:680;font-size:17px;margin-right:auto;text-decoration:none}
+nav a{text-decoration:none;padding-block:10px}nav a:hover{text-decoration:underline}
+.first{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:clamp(28px,5vw,72px);align-items:center;width:100%;max-width:1240px;margin-inline:auto;padding:16px max(5vw,20px) 56px}
+.first p{font-size:19px;max-width:30em;margin-top:18px;text-shadow:0 1px 12px #2b163699}
+.cmd{display:flex;align-items:center;gap:8px;background:#160c1de6;border:1px solid #ffffff2e;border-radius:16px;padding:7px 7px 7px 18px;margin-top:28px}
+.cmd code{flex:1;overflow-x:auto;white-space:nowrap;font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;padding-block:12px;scrollbar-width:none}
+.cmd button{flex:none;min-width:84px;min-height:44px;border:0;border-radius:11px;background:var(--ink);color:#2b1636;font-weight:650;font-size:15px}
+.first .fine{font-size:15px;margin-top:12px}
+
+/* the trackpad */
+.padwrap{position:relative}
+#pad{position:relative;aspect-ratio:1.6;border-radius:30px;overflow:hidden;background:linear-gradient(#3a2947d9,#1f1429e6);box-shadow:0 0 0 1px #ffffff38,inset 0 1px 0 #ffffff40,0 30px 70px #0d061266;user-select:none;-webkit-user-select:none}
+.edge{position:absolute;background:var(--rose);opacity:.5;touch-action:none;transition:opacity .2s}
+.edge.on{opacity:1}
+#left,#right{top:18.5%;bottom:18.5%;width:11.5%;cursor:ns-resize}#left{left:0}#right{right:0}
+#top,#bottom{left:11.5%;right:11.5%;height:18.5%;cursor:ew-resize}#top{top:0}#bottom{bottom:0}
+.edge:focus-visible,.corner:focus-visible{outline-offset:-4px}
+.corner{position:absolute;width:11.5%;height:18.5%;padding:0;border:0;background:#54405f;display:grid;place-items:center;touch-action:manipulation;transition:background .2s}
+.corner.hit{background:var(--apricot);color:#2b1636}
+.corner svg{width:22px}
+.name{position:absolute;pointer-events:none;font-size:15px;font-weight:600;transition:opacity .25s}
+#pad.busy .name{opacity:0}
+#say{position:absolute;inset:18.5% 11.5%;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;pointer-events:none;opacity:0;transition:opacity .25s}
+#pad.busy #say{opacity:1}
+#say b{font-size:clamp(20px,2.6vw,30px);letter-spacing:-.02em;line-height:1.15}
+#bars{display:flex;gap:4px;align-items:center;height:34px}
+#bars i{width:5px;height:100%;border-radius:3px;background:#fff;opacity:.2}#bars i.on{opacity:1}
+#shelf{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;font-size:14px}
+#shelf span{padding:7px 12px;border-radius:10px;background:#ffffff1c}#shelf .on{background:var(--ink);color:#2b1636;font-weight:650}
+[hidden]{display:none!important}
+#dot{position:absolute;width:36px;height:36px;margin:-18px;border-radius:50%;background:#ffffffa6;border:2px solid #fff;pointer-events:none;opacity:0;transition:opacity .3s}
+.hint{text-align:center;font-size:15px;margin-top:16px!important;margin-inline:auto}
+
+/* the tour */
+.tour{background:var(--night)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(32px,6vw,88px);align-items:center}
+.two p{margin-top:16px;max-width:32em}
+.film{position:relative}
+.film video{width:100%;border-radius:22px;box-shadow:0 0 0 1px #ffffff24}
+.film button{position:absolute;right:14px;bottom:14px;min-height:44px;padding:0 18px;border-radius:22px;border:0;background:#00000080}
+
+/* features on the evening sky */
+.sky{background:linear-gradient(#44204a,#b43c5e 62%,#e8835f)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:clamp(32px,5vw,72px)}
+.pair img{border-radius:18px;margin-top:26px;width:100%}
+.pair p{margin-top:10px;color:#ffe6df;max-width:32em}
+.launch{margin-top:clamp(56px,8vw,104px);display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:center}
+.launch p{margin-top:10px;max-width:32em}
+.launch img{width:100%;border-radius:18px}
+
+/* quiet */
+.quiet{background:#fff3e8;color:#2b1636}
+.quiet .lead{margin-top:16px;max-width:36em;color:#5d4460}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;margin:48px 0 18px}
+.figs b{display:block;font-size:clamp(34px,4.6vw,60px);letter-spacing:-.04em;line-height:1.05;font-weight:740;white-space:nowrap}
+.figs div:first-child b{color:#c01f4c}
+.small{font-size:14px;color:#6b5270}
+.safe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin-top:52px;padding-top:36px;border-top:1px solid #2b163630}
+.safe p{margin-top:6px;color:#5d4460;font-size:16px}
+
+/* install */
+.get{background:linear-gradient(#c9264f,#b01d49)}
+.get .cmd{max-width:920px;margin-top:32px}
+ol{list-style:none;margin:40px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px}
+ol p{margin-top:6px;color:#ffe3e6;font-size:16px}
+.why{margin-top:44px;max-width:44em;color:#ffe3e6;font-size:16px}
+.faq{background:var(--night)}
+details{border-top:1px solid #ffffff26;padding:4px 0}details:last-of-type{border-bottom:1px solid #ffffff26}
+summary{cursor:pointer;padding:16px 0;font-weight:620;font-size:18px}
+details p{padding:0 0 20px;max-width:44em;color:var(--soft)}
+details code{font-size:14px;overflow-wrap:anywhere}
+.faq .list{margin-top:32px}
+footer{background:var(--night);padding:0 max(5vw,20px) 48px;font-size:15px}
+footer .in{display:flex;flex-wrap:wrap;gap:8px 28px;color:var(--soft)}footer span{margin-right:auto}
+
+@media(max-width:900px){
+.first{grid-template-columns:minmax(0,1fr);align-content:center;gap:36px}.two,.launch{grid-template-columns:minmax(0,1fr)}
+.figs{grid-template-columns:1fr 1fr}.safe,ol{grid-template-columns:minmax(0,1fr);gap:22px}}
+@media(max-width:600px){.pair{grid-template-columns:minmax(0,1fr)}nav{column-gap:18px}nav .opt{display:none}.name{font-size:13px}.first p{font-size:17px}#pad{border-radius:22px}.corner svg{width:18px}#shelf{font-size:13px;gap:4px}#shelf span{padding:5px 8px}#say{gap:8px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <canvas id="sea" aria-hidden="true"></canvas>
+  <nav>
+    <a class="logo" href="#"><img src="images/icon.webp" width="30" height="30" alt="">Edgeglide</a>
+    <a class="opt" href="#tour">Tour</a><a class="opt" href="#corners">Corners</a><a href="#install">Install</a>
+    <a href="https://github.com/KirtanUgreja/edgeglide">GitHub</a>
+  </nav>
+  <div class="first">
+    <div>
+      <h1>Your trackpad has edges. Use&nbsp;them.</h1>
+      <p>Slide one finger along an edge of your Mac's trackpad to change the volume or brightness, skip through a video, or open an app.</p>
+      <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/edgeglide/main/install.sh | sh</code><button data-copy>Copy</button></div>
+      <p class="fine">Paste it in Terminal. Free and open source, for Apple silicon Macs on macOS 15 or later.</p>
+    </div>
+    <div class="padwrap">
+      <div id="pad" role="group" aria-label="A trackpad you can try. Its edges change this page.">
+        <div class="edge" id="left" role="slider" tabindex="0" aria-label="Brightness" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+        <div class="edge" id="right" role="slider" tabindex="0" aria-label="Volume" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40"></div>
+        <div class="edge" id="bottom" role="slider" tabindex="0" aria-label="Skip video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70"></div>
+        <div class="edge" id="top" role="slider" tabindex="0" aria-label="Launcher. Press Enter to open the chosen place." aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"></div>
+        <button class="corner" style="left:0;top:0" data-do="install" aria-label="Go to install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></button>
+        <button class="corner" style="right:0;top:0" data-do="mute" aria-label="Mute"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5m0-5-5 5"/></svg></button>
+        <button class="corner" style="left:0;bottom:0" data-do="play" aria-label="Play or pause"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6v12l9-6zM15 6h2.5v12H15zM19.5 6H22v12h-2.5z"/></svg></button>
+        <button class="corner" style="right:0;bottom:0" data-do="night" aria-label="Day or night"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.500z"/></svg></button>
+        <span class="name" style="top:24%;left:0;right:0;text-align:center">Launcher</span>
+        <span class="name" style="bottom:24%;left:0;right:0;text-align:center">Skip video</span>
+        <span class="name" style="left:14.5%;top:50%;translate:0 -50%">Brightness</span>
+        <span class="name" style="right:14.5%;top:50%;translate:0 -50%">Volume</span>
+        <div id="say"><b></b><div id="bars"></div><div id="shelf" hidden></div></div>
+        <div id="dot"></div>
+      </div>
+      <p class="hint">Try it here: slide along a red edge, or double-click a corner.</p>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="band tour" id="tour"><div class="in two">
+  <div>
+    <h2>Learn it with your own finger</h2>
+    <p class="soft">The first time you open Edgeglide, a short guided tour shows each move and waits for you to make it. The volume and brightness really change as you practise.</p>
+    <p class="soft">Forgot one later? Choose Guided Tour from the menu bar and go through it again.</p>
+  </div>
+  <div class="film"><video src="images/tour.mp4" poster="images/tour-poster.webp" width="1080" height="1130" muted loop playsinline preload="metadata" aria-label="The guided tour: sliding up for volume, choosing from the launcher, then double-tapping a corner"></video><button id="film">Play</button></div>
+</div></section>
+
+<section class="band sky" id="corners"><div class="in">
+  <div class="pair">
+    <div><h2>Double-tap a corner</h2><p>Open an app, run a shortcut, mute, play or pause, take a screenshot, or lock the screen. A normal press is still a normal click.</p><img src="images/corners.webp" width="1440" height="1508" loading="lazy" alt="The top left corner set to open Google Chrome"></div>
+    <div><h2>Give an app its own edges</h2><p>Skip through video in Safari and have the same edge do something else in Music. Edgeglide switches when you do.</p><img src="images/apps.webp" width="1440" height="1508" loading="lazy" alt="Safari set up with its own edges"></div>
+  </div>
+  <div class="launch">
+    <img src="images/quick-launcher.webp" width="1188" height="344" loading="lazy" alt="The launcher with Calendar chosen">
+    <div><h2>Slide to choose, lift to open</h2><p>Fill the launcher with your apps, shortcuts and system actions, or let it switch between the apps you have open.</p></div>
+  </div>
+</div></section>
+
+<section class="band quiet" id="private"><div class="in">
+  <h2>Asleep until you touch an edge</h2>
+  <p class="lead">Edgeglide is a small native app. It wakes when your finger lands on an edge, does its job and goes back to sleep.</p>
+  <div class="figs">
+    <div><b>0.02%</b>CPU at rest</div><div><b>23 MB</b>memory at rest</div><div><b>2.8 MB</b>to download</div><div><b>0</b>internet connections</div>
+  </div>
+  <p class="small">CPU and memory measured on one Apple silicon Mac, with the settings window closed.</p>
+  <div class="safe">
+    <div><h3>Offline, enforced by macOS</h3><p>When it starts, the app asks macOS to refuse it every network connection until it quits. Shortcuts you add run in Apple's own app.</p></div>
+    <div><h3>It never sees your typing</h3><p>It has no access to the keyboard. It only asks how long ago you last typed, to ignore a resting palm.</p></div>
+    <div><h3>Locked means off</h3><p>While your Mac is locked or asleep, it lets go of the trackpad completely.</p></div>
+  </div>
+</div></section>
+
+<section class="band get" id="install"><div class="in">
+  <h2>Install it with one line</h2>
+  <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/edgeglide/main/install.sh | sh</code><button data-copy>Copy</button></div>
+  <ol>
+    <li><h3>1. Paste it in Terminal</h3><p>It puts Edgeglide in Applications and opens it. It never asks for your password.</p></li>
+    <li><h3>2. Allow Accessibility</h3><p>macOS asks for this so a slide can press the volume and brightness keys. It is the only permission.</p></li>
+    <li><h3>3. Take the tour</h3><p>Slide each edge once and you know the whole app. Run the same line again whenever you want to update.</p></li>
+  </ol>
+  <p class="why"><strong>Why Terminal?</strong> Apple charges $99 a year to check apps before they are shared, and this free project does not pay for that. So Apple has not checked Edgeglide. The script confirms that your download is complete and signed by this project before it installs anything, and you can <a href="https://github.com/KirtanUgreja/edgeglide/blob/main/install.sh">read it first</a> or <a href="https://github.com/KirtanUgreja/edgeglide#build-it-yourself">build the app yourself</a>.</p>
+</div></section>
+
+<section class="band faq"><div class="in">
+  <h2>Questions</h2>
+  <div class="list">
+    <details><summary>Will it get in the way of normal use?</summary><p>The middle of the trackpad works as it always has. Edges ignore quick or slanted touches and touches just after typing. You can make that stricter, make the edges thinner, or have them work only while you hold a key.</p></details>
+    <details><summary>Which videos can it skip?</summary><p>Players and websites that use the left and right arrow keys, such as YouTube. Click the video once first.</p></details>
+    <details><summary>Could a macOS update break it?</summary><p>Yes. Apple has no public way to read where a finger is on the trackpad, so Edgeglide uses a private part of macOS. That is also why it cannot be in the App Store.</p></details>
+    <details><summary>How do I remove it?</summary><p>Run <code>curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/edgeglide/main/install.sh | sh -s -- --remove</code>, or quit it and delete it from Applications.</p></details>
+  </div>
+</div></section>
+</main>
+<footer><div class="in"><span>MIT licence. Written in <a href="https://github.com/anomalyco/blood">Blood</a>.</span><a href="https://github.com/KirtanUgreja/edgeglide">Source code</a><a href="https://github.com/KirtanUgreja/edgeglide/issues">Report a problem</a><span style="flex-basis:100%">Inspired by <a href="https://www.rimlet.app">Rimlet</a>, and not affiliated with it.</span></div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const pad=$('#pad'),say=$('#say b'),bars=$('#bars'),shelf=$('#shelf'),dot=$('#dot');
+const places=[['Tour','#tour'],['Corners','#corners'],['Private','#private'],['Install','#install'],['Top','#']];
+const v={left:1,right:.4,bottom:.7,top:0},seen={...v};
+let mine=false,playing=!calm,old=.4,timer=0;
+bars.innerHTML='<i></i>'.repeat(20);
+shelf.innerHTML=places.map(p=>`<span>${p[0]}</span>`).join('');
+const pick=()=>Math.min(4,Math.floor(v.top*5));
+
+function show(text,edge){
+  pad.classList.add('busy');say.textContent=text;
+  all('.edge').forEach(e=>e.classList.toggle('on',e.id===edge));
+  bars.hidden=!edge||edge==='top';shelf.hidden=edge!=='top';
+  if(edge&&edge!=='top')[...bars.children].forEach((b,i)=>b.classList.toggle('on',i<Math.round(v[edge]*20)));
+  if(edge==='top')[...shelf.children].forEach((s,i)=>s.classList.toggle('on',i===pick()));
+  clearTimeout(timer);timer=setTimeout(rest,1600);
+}
+function rest(){pad.classList.remove('busy');all('.edge').forEach(e=>e.classList.remove('on'));dot.style.opacity=0}
+const pct=x=>Math.round(x*100)+'%';
+function clock(){const m=Math.round((5.5+v.bottom*15)*60);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')}
+function set(id,x){
+  v[id]=clamp(x);
+  show(id==='left'?'Brightness '+pct(v.left):id==='right'?'Volume '+pct(v.right):id==='bottom'?'Skipped to '+clock():'Open '+places[pick()][0],id);
+  $('#'+id).setAttribute('aria-valuenow',id==='top'?pick():Math.round(v[id]*100));
+  if(!playing)paint(0);
+}
+function finger(e){const r=pad.getBoundingClientRect();dot.style.left=e.clientX-r.left+'px';dot.style.top=e.clientY-r.top+'px';dot.style.opacity=1}
+const go=()=>{const p=places[pick()][1];p==='#'?scrollTo({top:0}):$(p).scrollIntoView()};
+
+for(const id of ['left','right','top','bottom']){
+  const el=$('#'+id),up=id==='left'||id==='right';let last=null,far=0;
+  el.addEventListener('pointerenter',e=>{mine=true;last=null;far=0});
+  el.addEventListener('pointerdown',e=>{mine=true;last=null;far=0;el.setPointerCapture(e.pointerId)});
+  el.addEventListener('pointermove',e=>{
+    const at=up?-e.clientY:e.clientX,len=up?el.clientHeight:el.clientWidth;
+    if(last!==null&&at!==last){far+=Math.abs(at-last);set(id,v[id]+(at-last)/len)}
+    last=at;finger(e)});
+  el.addEventListener('pointerleave',()=>{last=null});
+  el.addEventListener('pointerup',e=>{last=null;if(id==='top'&&(e.pointerType!=='touch'||far>8))go()});
+  el.addEventListener('keydown',e=>{
+    const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];
+    if(d){e.preventDefault();mine=true;id==='top'?set(id,(clamp(pick()+d,0,4)+.5)/5):set(id,v[id]+d*.05)}
+    if(id==='top'&&e.key==='Enter')go()});
+}
+const acts={
+  install(){show('Install');$('#install').scrollIntoView()},
+  mute(){if(v.right>0){old=v.right;set('right',0);show('Muted')}else set('right',old||.4)},
+  play(){playing=!playing;show(playing?'Playing':'Paused');if(playing)start()},
+  night(){set('bottom',v.bottom>.9?.7:1);show(v.bottom>.9?'Night':'Evening')}
+};
+all('.corner').forEach(c=>{
+  const run=()=>{mine=true;c.classList.add('hit');setTimeout(()=>c.classList.remove('hit'),500);acts[c.dataset.do]()};
+  c.addEventListener('dblclick',run);
+  c.addEventListener('click',e=>{mine=true;if(e.detail===0)run();else if(e.detail===1)show('Now once more, quickly')});
+});
+
+/* the sea */
+const cv=$('#sea'),g=cv.getContext('2d');let W=0,H=0,then=0,run=false,T=0,ghost=0;
+const mix=(a,b,k)=>`rgb(${a.map((x,i)=>Math.round(x+(b[i]-x)*k))})`;
+function fit(){const d=Math.min(devicePixelRatio||1,1.5);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);paint(0)}
+function paint(dt){
+  for(const k in v)seen[k]+=(v[k]-seen[k])*(dt?1-Math.exp(-dt*9):1);
+  const b=seen.bottom,h=Math.sin(Math.PI*clamp(b*.96+.02)),slim=W<900,sea=H*(slim?.66:.6),day=clamp(h*1.25),dark=clamp((b-.84)/.14);
+  const sx=W*(.06+b*.88),sy=sea+H*.07-h*H*(slim?.15:.44);
+  let s=g.createLinearGradient(0,0,0,sea);
+  const m=(a,c,n)=>mix(a.map((x,i)=>x+(c[i]-x)*day),n,dark);
+  s.addColorStop(0,m([43,22,54],[92,42,92],[14,9,28]));s.addColorStop(.55,m([150,48,88],[200,82,100],[34,20,54]));s.addColorStop(1,m([240,120,88],[255,190,130],[70,36,78]));
+  g.fillStyle=s;g.fillRect(0,0,W,sea+2);
+  if(dark>0){g.fillStyle='#fff';for(let i=0;i<70;i++){g.globalAlpha=dark*(.3+.6*((i*37)%10)/10);const r=.7+(i%3)*.5;g.fillRect((i*197.3)%W,(i*89.7)%(sea*.8),r,r)}g.globalAlpha=1}
+  const R=Math.max(46,Math.min(W,H)*.1);
+  let q=g.createRadialGradient(sx,sy,R*.5,sx,sy,R*4.5);q.addColorStop(0,`rgba(255,214,160,${.55*(1-dark)})`);q.addColorStop(1,'rgba(255,170,120,0)');
+  g.fillStyle=q;g.fillRect(0,0,W,sea+2);
+  g.fillStyle=mix([255,226,178],[255,246,214],day);g.beginPath();g.arc(sx,sy,R,0,7);g.fill();
+  /* far headlands */
+  for(const [y,a,c,n] of [[.075,.035,[142,52,92],[40,22,58]],[.035,.028,[96,34,76],[28,15,44]]]){
+    g.fillStyle=mix(c,n,dark);g.beginPath();g.moveTo(0,sea+2);
+    for(let x=0;x<=W+12;x+=12)g.lineTo(x,sea-H*(y*(.5+.5*Math.sin(x/W*5+y*90))+a*(.5+.5*Math.sin(x/W*11+y*40))*.6));
+    g.lineTo(W+12,sea+2);g.fill()}
+  /* water: louder means taller waves */
+  const loud=.12+seen.right*1.25;
+  for(let i=0;i<7;i++){
+    const k=i/6,y0=sea+(H-sea)*Math.pow(k,1.35)*.88,amp=(1.5+k*22)*loud,len=W/(9-k*5.5);
+    g.fillStyle=mix(mix([190,70,94],[58,24,66],Math.pow(k,.7)).match(/\d+/g).map(Number),[22,12,29],Math.max(dark*.8,k*.55));
+    const wave=x=>y0+Math.sin(x/len*6.28+T*(.5+k*.5)+i*1.9)*amp*.6+Math.sin(x/len*2.7-T*.35+i)*amp*.5;
+    g.beginPath();g.moveTo(0,H);for(let x=0;x<=W+10;x+=10)g.lineTo(x,wave(x));g.lineTo(W+10,H);g.fill();
+    /* the sun's path on the water */
+    g.strokeStyle=`rgba(255,206,150,${(1-dark)*(.75-k*.5)*(sy<sea+R?1:.3)})`;g.lineWidth=2+k*2.5;g.lineCap='round';
+    for(let n=0;n<3;n++){const w=R*(.35+k*.9)*(.6+.4*Math.sin(T*1.3+i*2+n*2.4)),cx=sx+Math.sin(T*.7+i*1.7+n*2)*R*.5,o=6+n*(5+k*9);
+      const y=wave(cx)+o;g.beginPath();g.moveTo(cx-w,y);g.lineTo(cx+w,y);g.stroke()}
+  }
+  if(seen.left<.995){g.fillStyle=`rgba(8,4,12,${(1-seen.left)*.82})`;g.fillRect(0,0,W,H)}
+}
+/* until you touch it, a finger shows how */
+function demo(dt){
+  if(mine)return;ghost+=dt;const u=ghost%11,ease=x=>{x=clamp(x);return x*x*(3-2*x)},r=pad.getBoundingClientRect();
+  const put=(x,y)=>{dot.style.left=x*r.width+'px';dot.style.top=y*r.height+'px';dot.style.opacity=1};
+  if(u>1.5&&u<4.5){const k=ease((u-1.8)/1.1)-ease((u-3.1)/1.1)*.6;set('right',.4+.55*k);put(.943,.66-.36*k)}
+  else if(u>6.5&&u<10){const k=ease((u-6.8)/1.4)-ease((u-8.3)/1.4);set('bottom',.7-.4*k);put(.7-.32*k,.907)}
+}
+function frame(t){if(!run)return;const dt=Math.min((t-then)/1000,.05);then=t;T+=dt;demo(dt);paint(dt);if(playing)requestAnimationFrame(frame);else run=false}
+let inView=true;
+function start(){if(run||!playing||!inView||document.hidden)return;run=true;then=performance.now();requestAnimationFrame(frame)}
+new ResizeObserver(fit).observe(cv);
+new IntersectionObserver(([e])=>{inView=e.isIntersecting;if(inView)start();else run=false}).observe(cv);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)run=false;else start()});
+
+/* the film */
+const film=$('.film video'),fb=$('#film');let stopped=calm;
+fb.onclick=()=>{stopped=!film.paused;film.paused?film.play():film.pause()};
+film.onplay=()=>fb.textContent='Pause';film.onpause=()=>fb.textContent='Play';
+new IntersectionObserver(([e])=>{if(e.isIntersecting&&!stopped)film.play().catch(()=>{});else film.pause()},{threshold:.4}).observe(film);
+
+all('[data-copy]').forEach(b=>b.onclick=async()=>{
+  const c=b.previousElementSibling;
+  try{await navigator.clipboard.writeText(c.textContent);b.textContent='Copied'}
+  catch{getSelection().selectAllChildren(c);b.textContent='Press ⌘C'}
+  setTimeout(()=>b.textContent='Copy',2000)});
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 /// Edgeglide's entry point: declares the two windows and runs the loop.
 namespace edgeglide
 
+fn hud_wanted(s: State) -> bool { !s.main_open || !s.hud.items.is_empty() }
+
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let theme: ui.tokens.Theme = if look(s.cfg, s.sys_dark, s.sys_accent).dark { .Dark } else { .Light }
     if s.main_open {
@@ -9,16 +11,21 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
             theme, capacity: 1024
         })
         sh.on_close(.CloseMain)
-        // Permissions change in System Settings without telling anyone.
-        sh.every("poll", std.time.seconds(2), .Poll)
+        // The permission changes in System Settings without telling anyone. Stop asking once it is there.
+        if s.allowed == 0 { sh.every("poll", std.time.seconds(2), .Poll) }
+        // The tour is the only thing that animates by itself, and only while it is in front.
+        if s.touring() && !s.calm { sh.every("tour", std.time.millis(16), .Tick) }
     }
-    // Always declared: a hidden window keeps the loop receiving touches while settings are closed.
-    sh.window_with(.Hud, "Edgeglide launcher", ui.app.WindowSpec {
-        kind: .OverlayHud {
-            size: hud_size(s.cfg, s.hud.items.len()), origin: .Some(s.hud_at), ignores_mouse: true, visible: !s.hud.items.is_empty()
-        }
-        theme, capacity: 256
-    })
+    // While settings are closed, a hidden window keeps the loop receiving touches. Otherwise it exists
+    // only while in use: with two windows open, the loop polls instead of sleeping.
+    if hud_wanted(s) {
+        sh.window_with(.Hud, "Edgeglide launcher", ui.app.WindowSpec {
+            kind: .OverlayHud {
+                size: hud_size(s.cfg, s.hud.items.len()), origin: .Some(s.hud_at), ignores_mouse: true, visible: !s.hud.items.is_empty()
+            }
+            theme, capacity: 256
+        })
+    }
     sh.fd(s.fd, .Wake)
     sh.on_quit(.Quit)
 }
@@ -35,6 +42,7 @@ pub fn main() -> u8 {
         defer r.close()
         r.set_quit_policy(.Explicit)
         s.refresh()
+        if !s.cfg.toured { s.start_tour() }
         let first = true
         // Which windows have their glass on, and for which theme.
         let coated = [Option<bool>.None, Option<bool>.None]
@@ -46,6 +54,7 @@ pub fn main() -> u8 {
         ) {
             let dark = look(s.cfg, s.sys_dark, s.sys_accent).dark
             if !s.main_open { coated[0] = .None }
+            if !hud_wanted(s) { coated[1] = .None }
             if coated[0] != .Some(dark) && r.with_window(.Main, |mut w| { let _ = w.set_glass(backdrop(dark, 0.0)) }) {
                 coated[0] = .Some(dark)
                 MacNative.clear()

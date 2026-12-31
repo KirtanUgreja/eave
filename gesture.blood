@@ -97,6 +97,11 @@ fn edge_for(r: Rules, x0: f32, y0: f32, vertical: bool) -> Option<Edge> {
     .None
 }
 
+/// Whether this frame begins a new touch.
+pub fn Recognizer.is_new(g: Recognizer, fingers: u32, id: u32) -> bool {
+    fingers > 0 && (g.phase is .Idle || (fingers == 1 && id != g.id && !(g.phase is .Sliding(_))))
+}
+
 pub fn feed(mut g: Recognizer, r: Rules, p: Touch) -> Move {
     if p.fingers == 0 {
         let was = g.phase

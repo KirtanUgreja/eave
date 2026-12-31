@@ -1,7 +1,7 @@
 /// The app's state and what each message does to it.
 namespace edgeglide
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.2.0"
 const OWN_ID: str = "local.edgeglide"
 
 @derive(Copy, Eq, Show) pub enum Page { Trackpad, Launcher, Settings }
@@ -48,8 +48,13 @@ const OWN_ID: str = "local.edgeglide"
     DoneEdit
     RestoreItems
     ResetAll
-    Allow(u32)
+    Allow
     CopySupport
+    TourStart
+    /// On to the next stop, or back one.
+    TourGo(bool)
+    TourEnd
+    Tick
 }
 
 /// The launcher. It is on screen while it has items.
@@ -68,6 +73,8 @@ pub struct State {
     pub view: str = ""
     pub now: str = ""
     pub main_open: bool = true
+    /// This app is in front, so the trackpad picture follows the finger.
+    pub focused: bool = false
     /// Reset was pressed once and waits for a second press.
     pub sure: bool = false
     pub add_more: bool = false
@@ -87,6 +94,10 @@ pub struct State {
     pub editing: Option<u64> = .None
     pub saving: bool = false
     pub note: str = ""
+    /// The guided tour; it is on while it has stops.
+    pub tour: Tour = Tour {}
+    /// macOS is set to reduce motion.
+    pub calm: bool = false
 }
 
 /// Share of the edge one quarter-step of volume or brightness takes: a full slide covers the range.
@@ -95,16 +106,17 @@ const SKIP_STEP: f32 = 0.06
 
 pub fn State.watch(s: State) needs { Mac } {
     let w = [0.0f32, 0.0, 0.0, 0.0]
+    let up = s.cfg.enabled || s.tour.on()
     for i in 0..4u64 {
         // Wide enough for every app: `touch` then goes by the one in front.
-        if s.cfg.enabled && s.cfg.edges[i].on { w[i] = s.cfg.edges[i].width }
+        if up && s.cfg.edges[i].on { w[i] = s.cfg.edges[i].width }
         for a in s.cfg.apps { if s.cfg.enabled && a.edges[i].on { w[i] = std.num.max(w[i], a.edges[i].width) } }
     }
     let on = s.cfg.corners_on()
     let mask = 0u32
-    for i in 0..4u32 { if on[i.to_u64()] { mask |= 1u32 << i } }
+    for i in 0..4u32 { if on[i.to_u64()] || s.tour.on() { mask |= 1u32 << i } }
     Mac.corners(mask, CORNER_W, CORNER_H)
-    let live = s.main_open && s.page == .Trackpad
+    let live = s.main_open && (s.page == .Trackpad || s.tour.on())
     Mac.bands(w[0], w[1], w[2], w[3], if live { 1 } else { 0 })
     Mac.menu_bar(if s.cfg.menu_icon { 1 } else { 0 }, if s.cfg.enabled { 1 } else { 0 })
 }
@@ -115,6 +127,15 @@ pub fn State.refresh(mut s: State) needs { Mac } {
     s.login = Mac.login() == 1
     s.sys_dark = Mac.is_dark() == 1
     s.sys_accent = Mac.accent()
+    s.calm = Mac.calm() == 1
+    if s.allowed == 1 && s.tour.on() && s.tour.stop() == .Allow { s.tour.done = true }
+}
+
+/// Looks again at what can change outside the app.
+fn State.recheck(mut s: State) needs { Mac } {
+    let was = (s.allowed, s.devices)
+    s.refresh()
+    if was != (s.allowed, s.devices) { s.watch(); Mac.fit(win_height(s)) }
 }
 
 fn State.changed(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
@@ -150,16 +171,18 @@ fn State.put(mut s: State, e: EdgeCfg) {
 }
 
 fn State.touch(mut s: State, e: Event) needs { Mac } {
-    s.finger = if e.fingers == 1 { .Some((e.x, e.y)) } else { .None }
-    let fresh = s.seen.phase is .Idle
+    s.finger = if e.fingers == 1 && s.focused && s.main_open && (s.page == .Trackpad || s.tour.on()) { .Some((e.x, e.y)) } else { .None }
+    let fresh = s.seen.is_new(e.fingers, e.touch)
     let p = Touch {
         fingers: e.fingers, id: e.touch, x: e.x, y: e.y, t: e.t, mods: e.mods, key_ago: e.key_ago, move_ago: e.move_ago
     }
-    if fresh && e.fingers > 0 { s.now = s.in_front() }
-    let rules = s.cfg.rules(s.now)
+    let touring = s.touring()
+    if fresh { s.now = if touring { "" } else { s.in_front() } }
+    let rules = if touring { s.practice().rules("") } else { s.cfg.rules(s.now) }
     let did = feed(mut s.seen, rules, p)
     if s.seen.phase is .Sliding(_) { s.taps.spoil() }
-    if double_tap(mut s.taps, s.cfg.corners_on(), rules, p) is .Some(at) {
+    let tapped = double_tap(mut s.taps, if touring { [true, true, true, true] } else { s.cfg.corners_on() }, rules, p)
+    if !touring && tapped is .Some(at) {
         if s.cfg.haptics { Mac.haptic() }
         launch(s.cfg.corners[at])
     }
@@ -169,6 +192,7 @@ fn State.touch(mut s: State, e: Event) needs { Mac } {
         Mac.pointer(mut x, mut y)
         s.pointer = ui.app.Point { x, y }
     }
+    if touring { s.rehearse(did, tapped, e.mods); return }
     match did {
         .Nothing => {}
         .Began { edge, forward } => {
@@ -268,7 +292,10 @@ fn launch(it: Item) needs { Mac } {
         .App => {
             // An open app carries its process id ahead of its path.
             let part = it.target.split("\t")
-            if part.len() == 2 { Mac.switch_to((std.num.parse_i64(part[0]) ?? 0).to_i32()) } else {
+            if part.len() == 2 {
+                let pid = std.num.parse_i64(part[0]) ?? 0
+                if pid > 0 && pid <= 2147483647 { Mac.switch_to(pid.to_i32()) }
+            } else {
                 let _ = Mac.open(std.bytes.of_str(it.target))
             }
         }
@@ -287,6 +314,7 @@ fn launch(it: Item) needs { Mac } {
 }
 
 fn State.add_item(mut s: State, kind: Kind, name: str, target: str) {
+    if s.cfg.items.len() >= MAX_ITEMS { s.note = "The launcher is full."; return }
     s.cfg.items.push(Item { id: s.cfg.next_id, kind, name: name.clone(), target: target.clone() })
     s.cfg.next_id += 1
 }
@@ -298,10 +326,17 @@ fn State.set_corner(mut s: State, i: u64, kind: Kind, name: str, target: str) {
     if i < 4 { s.cfg.corners[i] = Item { id: i, kind, name: name.clone(), target: target.clone() } }
 }
 
+fn State.add_player(mut s: State, id: str, name: str) {
+    if id.is_empty() || s.cfg.players.len() >= MAX_ITEMS { return }
+    for p in s.cfg.players { if p.id == id { return } }
+    s.cfg.players.push(Player { id: id.clone(), name: name.clone() })
+}
+
 /// Gives an app its own edges, starting as a copy of everyone else's.
 fn State.add_own(mut s: State, id: str, name: str, path: str) needs { Mac } {
     if id.is_empty() || id == OWN_ID { return }
     if s.cfg.app_ix(id) is .None {
+        if s.cfg.apps.len() >= MAX_APPS { return }
         s.cfg.apps.push(AppEdges { id: id.clone(), name: name.clone(), path: path.clone(), edges: s.cfg.edges.clone() })
     }
     s.view = id.clone()
@@ -317,19 +352,23 @@ fn State.wake(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
             2 => match e.touch {
                 1 => s.show_main()
                 2 => { s.cfg.enabled = !s.cfg.enabled; s.drop_slide(); s.changed(mut cmds) }
+                4 => s.start_tour()
                 _ => cmds.send(.Quit)
             }
             3 => {
                 let buf = Vec.filled<u8>(4096, 0)
                 let part = reply(buf, Mac.picked(mut buf)).split("\t")
                 if part.len() == 3 {
-                    if e.touch == 0 { s.add_item(.App, part[1], part[0]) } else if e.touch == 2 { s.add_own(part[2], part[1], part[0]) } else if e.touch >= CORNER_TAG { s.set_corner(e.touch.to_u64() - CORNER_TAG.to_u64(), .App, part[1], part[0]) } else if !part[2].is_empty() {
-                        s.cfg.players.push(Player { id: part[2].clone(), name: part[1].clone() })
-                    }
+                    if e.touch == 0 { s.add_item(.App, part[1], part[0]) } else if e.touch == 2 { s.add_own(part[2], part[1], part[0]) } else if e.touch >= CORNER_TAG { s.set_corner(e.touch.to_u64() - CORNER_TAG.to_u64(), .App, part[1], part[0]) } else { s.add_player(part[2], part[1]) }
                     s.changed(mut cmds)
                 }
             }
-            _ => s.refresh()
+            5 => {
+                s.focused = e.touch == 1
+                s.finger = .None
+                if s.focused { s.recheck() }
+            }
+            _ => s.recheck()
         }
     }
 }
@@ -385,7 +424,7 @@ pub fn State.support(s: State) -> str {
         let on = if e.on { "on" } else { "off" }
         kinds.push("  ${std.text.show(e.action)} ($on) width ${(e.width * 100.0).to_u64()}% threshold ${(e.threshold * 100.0).to_u64()}%\n")
     }
-    "Edgeglide $VERSION\nTrackpads: ${s.devices}\nPermission bits: ${s.allowed}\nApps with their own edges: ${s.cfg.apps.len()}\nGuard: ${std.text.show(s.cfg.guarding)}\nEdges (left, right, top, bottom):\n$kinds"
+    "Edgeglide $VERSION\nTrackpads: ${s.devices}\nAccessibility: ${if s.allowed == 1 { "allowed" } else { "not allowed" }}\nApps with their own edges: ${s.cfg.apps.len()}\nGuard: ${std.text.show(s.cfg.guarding)}\nEdges (left, right, top, bottom):\n$kinds"
 }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Fs } {
@@ -395,11 +434,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
             s.saving = false
             s.note = if (try save(s.dir, s.cfg)) is .Err(_) { "Your settings could not be saved." } else { "" }
         }
-        .Poll => {
-            let was = s.allowed
-            s.refresh()
-            if was != s.allowed { s.watch(); Mac.fit(win_height(s)) }
-        }
+        .Poll => s.recheck()
         .Go(p) => { s.page = p; s.sure = false; s.editing = .None; s.finger = .None; s.refresh(); s.watch(); Mac.fit(win_height(s)) }
         .Unfold(f) => match f {
             .AddMore => s.add_more = !s.add_more
@@ -418,7 +453,9 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
             s.put(e)
             s.changed(mut cmds)
         }
-        .CloseMain => { s.main_open = false; s.finger = .None; s.watch() }
+        .CloseMain => {
+            if s.tour.on() { s.end_tour(); s.changed(mut cmds) }
+            s.main_open = false; s.finger = .None; s.watch() }
         .Quit => {
             Mac.hold(0, 0.0, 0.0)
             if s.saving { save(s.dir, s.cfg) ?? () }
@@ -477,8 +514,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
         }
         .DoneEdit => s.editing = .None
         .RestoreItems => { s.cfg.items = default_items(); s.editing = .None; s.changed(mut cmds) }
-        .ResetAll => if s.sure { s.sure = false; s.cfg = Settings.fresh(); s.view = ""; s.now = ""; s.changed(mut cmds) } else { s.sure = true }
-        .Allow(which) => Mac.ask(which)
+        .ResetAll => if s.sure { s.sure = false; s.drop_slide(); s.cfg = Settings { toured: true, ..Settings.fresh() }; s.view = ""; s.now = ""; s.changed(mut cmds) } else { s.sure = true }
+        .Allow => Mac.ask()
+        .TourStart => s.start_tour()
+        .TourGo(forward) => { s.tour_go(forward); if !s.tour.on() { s.changed(mut cmds) } }
+        .TourEnd => { s.end_tour(); s.changed(mut cmds) }
+        .Tick => s.tour.t += 1.0 / 60.0
         .CopySupport => { Mac.copy(std.bytes.of_str(s.support())); s.note = "Copied." }
     }
 }
