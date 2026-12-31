@@ -10,7 +10,7 @@ Free, open source and written in [Blood](https://blood-lang.org). A 2.8 MB downl
 
 <a href="https://eave.byku.dev"><img src="docs/images/film.webp" width="800" alt="The Eave film. A finger slides along each edge of a trackpad to change the volume and brightness, skip ahead and open an app."></a>
 
-[Watch with sound](https://eave.byku.dev) &nbsp;·&nbsp; [User guide](docs/using.md) &nbsp;·&nbsp; [Get help](SUPPORT.md)
+[Watch with sound](https://eave.byku.dev) &nbsp;·&nbsp; [User guide](docs/using.md) &nbsp;·&nbsp; [Get help](SUPPORT.md) &nbsp;·&nbsp; [**♥ Sponsor**](#sponsor-an-easier-install)
 
 </div>
 
@@ -28,6 +28,13 @@ Then press **Allow** when Eave asks for Accessibility, its only permission. A sh
 > Apple has not checked this app, because that needs a paid developer account. [The install script](install.sh) checks that the download is complete and signed by this project before it installs anything.
 
 To remove Eave, run the same line with `| sh -s -- --remove` at the end.
+
+## Sponsor an easier install
+
+> [!IMPORTANT]
+> **Help Eave open without Terminal.** An Apple developer account costs $99 a year. With one, Apple could check Eave, and anyone could download and open it like any other app.
+>
+> To sponsor it, email **[ugrejakirtan0@gmail.com](mailto:ugrejakirtan0@gmail.com)**.
 
 ## What each edge does
 
@@ -92,12 +99,6 @@ Eave is new, and one person looks after it. Two things could cause trouble:
 - It is written in [Blood](https://blood-lang.org), a young language that still changes between versions.
 
 The [changelog](CHANGELOG.md) lists what is new in each release.
-
-## Sponsor an easier install
-
-An Apple developer account costs $99 a year. With one, Apple could check Eave, and you could download and open it without using Terminal.
-
-If you'd like to sponsor that, email [ugrejakirtan0@gmail.com](mailto:ugrejakirtan0@gmail.com).
 
 ## Build it yourself
 
