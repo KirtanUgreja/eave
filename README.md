@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="site/images/icon.png" width="120" alt="Eave icon">
+<img src="docs/images/icon.png" width="120" alt="Eave icon">
 
 # Eave
 
@@ -48,9 +48,9 @@ Any edge can do any of these, or nothing. Each app can have its own edges. The m
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/edges-dark.webp">
   <img src="docs/images/edges-light.webp" width="49%" alt="The Edges page, with the trackpad drawn to scale">
 </picture>
-<img src="site/images/corners.webp" width="49%" alt="The top left corner set to open Google Chrome">
+<img src="docs/images/corners.webp" width="49%" alt="The top left corner set to open Google Chrome">
 <br><br>
-<img src="site/images/quick-launcher.webp" width="520" alt="The launcher with Calendar chosen">
+<img src="docs/images/quick-launcher.webp" width="520" alt="The launcher with Calendar chosen">
 </div>
 
 ## Private by design
