@@ -1,0 +1,110 @@
+namespace edgeglide
+
+fn rules(g: Guard) -> Rules { Rules { rims: [Rim {}, Rim {}, Rim { width: 0.12 }, Rim { width: 0.12 }], guarding: g } }
+
+/// Slides in a straight line over `secs` and returns (began, net travel, last move).
+fn slide(r: Rules, from: (f32, f32), to: (f32, f32), secs: f64, base: Touch) -> (Option<Edge>, f32, Move) {
+    let g = Recognizer {}
+    let began: Option<Edge> = .None
+    let sum: f32 = 0.0
+    for i in 0..=40u64 {
+        let k = i.to_f32() / 40.0
+        let p = Touch { x: from.0 + (to.0 - from.0) * k, y: from.1 + (to.1 - from.1) * k, t: secs * i.to_f64() / 40.0, ..base }
+        match feed(mut g, r, p) {
+            .Began { edge, .. } => began = .Some(edge)
+            .Slid { by, .. } => sum += by
+            _ => {}
+        }
+    }
+    let last = feed(mut g, r, Touch { fingers: 0, x: 0.0, y: 0.0, t: secs })
+    (began, sum, last)
+}
+
+fn plain() -> Touch { Touch { x: 0.0, y: 0.0, t: 0.0 } }
+
+test "each edge answers a slide along it" {
+    let r = rules(.Balanced)
+    assert slide(r, (0.03, 0.2), (0.03, 0.8), 0.8, plain()).0 == .Some(Edge.Left)
+    assert slide(r, (0.97, 0.8), (0.97, 0.2), 0.8, plain()).0 == .Some(Edge.Right)
+    assert slide(r, (0.2, 0.95), (0.8, 0.95), 0.8, plain()).0 == .Some(Edge.Top)
+    assert slide(r, (0.8, 0.05), (0.2, 0.05), 0.8, plain()).0 == .Some(Edge.Bottom)
+}
+
+test "travel is signed and lifting ends the slide" {
+    let (_, up, last) = slide(rules(.Off), (0.97, 0.2), (0.97, 0.8), 0.8, plain())
+    assert up > 0.4 && last == .Ended(Edge.Right)
+    assert slide(rules(.Off), (0.97, 0.8), (0.97, 0.2), 0.8, plain()).1 < -0.4
+}
+
+test "the middle and slides that leave the edge do nothing" {
+    let r = rules(.Off)
+    assert slide(r, (0.5, 0.3), (0.5, 0.8), 0.8, plain()).0 is .None
+    assert slide(r, (0.03, 0.5), (0.6, 0.5), 0.8, plain()).0 is .None
+}
+
+test "guards drop brief, diagonal and just-typed touches" {
+    let fast = slide(rules(.Balanced), (0.03, 0.2), (0.03, 0.6), 0.2, plain())
+    assert fast.0 is .None
+    assert slide(rules(.Off), (0.03, 0.2), (0.03, 0.6), 0.2, plain()).0 == .Some(Edge.Left)
+    let typed = Touch { key_ago: 0.5, ..plain() }
+    assert slide(rules(.Balanced), (0.03, 0.2), (0.03, 0.8), 0.8, typed).0 is .None
+    let later = Touch { key_ago: 0.9, ..plain() }
+    assert slide(rules(.Balanced), (0.03, 0.2), (0.03, 0.8), 0.8, later).0 == .Some(Edge.Left)
+    assert slide(rules(.Strict), (0.03, 0.2), (0.03, 0.8), 0.8, later).0 is .None
+}
+
+test "a corner goes to the edge the finger follows" {
+    let r = rules(.Balanced)
+    assert slide(r, (0.03, 0.97), (0.03, 0.3), 0.8, plain()).0 == .Some(Edge.Left)
+    assert slide(r, (0.03, 0.97), (0.7, 0.97), 0.8, plain()).0 == .Some(Edge.Top)
+}
+
+test "a second finger drops the slide until every finger lifts" {
+    let g = Recognizer {}
+    let r = rules(.Off)
+    let _ = feed(mut g, r, Touch { x: 0.03, y: 0.2, t: 0.0 })
+    assert feed(mut g, r, Touch { x: 0.03, y: 0.3, t: 0.1 }) is .Began { .. }
+    assert feed(mut g, r, Touch { fingers: 2, x: 0.03, y: 0.35, t: 0.2 }) == .Dropped(Edge.Left)
+    assert feed(mut g, r, Touch { x: 0.03, y: 0.6, t: 0.3 }) == .Nothing
+    assert feed(mut g, r, Touch { fingers: 0, x: 0.0, y: 0.0, t: 0.4 }) == .Nothing
+    assert g.phase == .Idle
+}
+
+test "a required key and a disabled edge are respected" {
+    let r = rules(.Balanced)
+    r.need_mods = 4
+    assert slide(r, (0.03, 0.2), (0.03, 0.8), 0.8, plain()).0 is .None
+    assert slide(r, (0.03, 0.2), (0.03, 0.8), 0.8, Touch { mods: 4, ..plain() }).0 == .Some(Edge.Left)
+    let off = rules(.Balanced)
+    off.rims[0].on = false
+    assert slide(off, (0.03, 0.2), (0.03, 0.8), 0.8, plain()).0 is .None
+}
+
+test "resting opens an edge set to touch and hold" {
+    let r = rules(.Balanced)
+    assert slide(r, (0.5, 0.95), (0.5, 0.95), 0.8, plain()).0 is .None
+    r.rims[2].hold = true
+    assert slide(r, (0.5, 0.95), (0.5, 0.95), 0.8, plain()).0 == .Some(Edge.Top)
+}
+
+test "steps keep the remainder in both directions" {
+    let s = Stepper {}
+    let up: i64 = 0
+    for _i in 0..100u64 { up += steps(mut s, 0.01, 0.03) }
+    assert up == 33 || up == 32
+    let down: i64 = 0
+    for _i in 0..100u64 { down += steps(mut s, -0.01, 0.03) }
+    assert up + down <= 1 && up + down >= -1
+}
+
+test "no slide begins from the middle, whatever its shape" (seed: u64, mut random: std.Tape) {
+    let g = Recognizer {}
+    let r = rules(.Off)
+    let x = 0.2 + random.pick(60).to_f32() / 100.0
+    let y = 0.2 + random.pick(60).to_f32() / 100.0
+    let _ = feed(mut g, r, Touch { x, y, t: 0.0 })
+    for i in 1..20u64 {
+        let p = Touch { x: random.pick(100).to_f32() / 100.0, y: random.pick(100).to_f32() / 100.0, t: i.to_f64() * 0.1 }
+        assert feed(mut g, r, p) == .Nothing
+    }
+}

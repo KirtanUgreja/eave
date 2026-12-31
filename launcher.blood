@@ -1,0 +1,61 @@
+/// The row of icons that appears while a finger slides along the launcher edge.
+namespace edgeglide
+
+pub fn system_symbol(key: str) -> str {
+    for i in 0..SYSTEM.len() { if SYSTEM[i].key == key { return SYSTEM[i].symbol.clone() } }
+    "questionmark"
+}
+
+pub fn item_icon(mut v: ui.View<Msg>, l: Look, it: Item, pt: f32) {
+    if it.kind == .App {
+        let part = it.target.split("\t")
+        v.icon("icon", part[part.len() - 1], ui.Size { w: pt, h: pt }, ui.IconSpec { kind: .File })
+        return
+    }
+    let tile = v.style(ui.Style { bg: .Some(l.control), radius: pt * 0.24, corners: .Squircle })
+    v.row("icon", ui.Box { w: fixed(pt), h: fixed(pt), align: .Center, justify: .Center, style: tile }) { mut v =>
+        let name = if it.kind == .Shortcut { "square.2.layers.3d" } else { system_symbol(it.target) }
+        symbol(mut v, "symbol", name, pt * 0.42, l.text)
+    }
+}
+
+/// The first cell shown when the row is longer than the panel.
+pub fn first_shown(at: u64, count: u64) -> u64 {
+    if count <= HUD_MAX { return 0 }
+    let half = HUD_MAX / 2
+    let lead = if at > half { at - half } else { 0 }
+    std.num.min(lead, count - HUD_MAX)
+}
+
+pub fn draw_row(mut v: ui.View<Msg>, l: Look, cfg: Settings, items: Vec<Item>, at: u64, cell: f32) {
+    let first = first_shown(at, items.len())
+    let end = std.num.min(items.len(), first + HUD_MAX)
+    let on = v.style(ui.Style {
+        bg: .Some(l.text.with_alpha(0.12)), radius: cell * 0.26, corners: .Squircle
+    })
+    v.col("panel", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+        v.row("cells", ui.Box { w: .Hug }) { mut v =>
+            for i in first..end {
+                let st = if i == at { on } else { ui.StyleId.none() }
+                v.row_ix(i, ui.Box { w: fixed(cell), h: fixed(cell), align: .Center, justify: .Center, style: st }) { mut v =>
+                    item_icon(mut v, l, items[i], cell * if i == at { 0.8 } else { 0.62 })
+                }
+            }
+        }
+        if cfg.show_name && at < items.len() {
+            let st = v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center), color: .Some(l.text) })
+            v.text("name", items[at].name, st)
+        }
+    }
+}
+
+pub fn draw_hud(s: State, mut v: ui.View<Msg>) {
+    let l = look(s.cfg, s.sys_dark, s.sys_accent)
+    let panel = v.style(ui.Style {
+        bg: .Some(l.card.with_alpha(0.74)), radius: 26.0, corners: .Squircle, frost: 24.0, overlay: true
+        border_w: 1.0, border: .Some(l.line)
+    })
+    v.col("root", ui.Box { h: .Fill, style: panel }) { mut v =>
+        draw_row(mut v, l, s.cfg, s.hud.items, s.hud.at, hud_cell(s.cfg.size))
+    }
+}

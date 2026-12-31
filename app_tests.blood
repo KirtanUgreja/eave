@@ -1,0 +1,258 @@
+/// Drives the app from raw touch events to the keys it presses, against a pretend macOS.
+namespace edgeglide
+
+pub struct Desk { pub queue: Vec<Event> = [], pub log: Vec<str> = [], pub front: str = "" }
+
+/// Test-only controls for `FakeMac`.
+pub service FakeDesk {
+    fn send(e: Event)
+    fn set_front(id: str)
+    fn log() -> Vec<str>
+}
+
+
+fn note(cell: std.sync.Shared<std.sync.Mutex<Desk>>, line: str) { cell.with_mutex() { mut d => d.log.push(line.clone()) } }
+
+fn put(s: str, mut out: [u8]) -> u32 {
+    for i in 0..s.len() { out[i] = s.byte(i) }
+    s.len().to_u32()
+}
+
+layer FakeMac: Mac, FakeDesk {
+    let cell: std.sync.Shared<std.sync.Mutex<Desk>> = std.sync.Shared.new_mutex<Desk>(Desk {})
+    fn send(e: Event) { cell.with_mutex() { mut d => d.queue.push(e) } }
+    fn set_front(id: str) { cell.with_mutex() { mut d => d.front = id.clone() } }
+    fn log() -> Vec<str> { cell.with_mutex() { mut d => d.log.clone() } }
+    fn start() -> i32 { 3 }
+    fn next(mut e: Event) -> u32 {
+        // `kind` 0 is never sent, so it stands for an empty queue.
+        let got: Event = cell.with_mutex() { mut d =>
+            if d.queue.is_empty() { Event {} } else {
+                let first = d.queue[0]
+                let rest: Vec<Event> = []
+                for i in 1..d.queue.len() { rest.push(d.queue[i]) }
+                d.queue = move rest
+                first
+            }
+        }
+        if got.kind == 0 { return 0 }
+        e = got
+        1
+    }
+    fn drain() {}
+    fn hold(on: u32, x: f32, y: f32) { note(cell, "hold $on") }
+    fn pointer(mut x: f32, mut y: f32) { x = 10.0; y = 20.0 }
+    fn bands(l: f32, r: f32, t: f32, b: f32, live: u32) {}
+    fn devices() -> u32 { 1 }
+    fn media_key(key: u32, fine: u32) { note(cell, "media $key") }
+    fn key(code: u32, mods: u32) { note(cell, "key $code $mods") }
+    fn haptic() {}
+    fn picked(mut out: [u8]) -> u32 { put("/Applications/Maps.app\tMaps\tcom.apple.Maps", mut out) }
+    fn pick_app(tag: u32) {}
+    fn open_apps() -> u32 { 2 }
+    fn open_app(i: u32, mut out: [u8]) -> u32 { put(if i == 0 { "/A.app\tA\t11" } else { "/B.app\tB\t22" }, mut out) }
+    fn switch_to(pid: i32) { note(cell, "switch $pid") }
+    fn front_app(mut out: [u8]) -> u32 { let id = cell.with_mutex() { mut d => d.front.clone() }; put(id, mut out) }
+    fn open(path: [u8]) -> u32 { note(cell, "open ${std.text.from_utf8_slice(path) ?? ""}"); 1 }
+    fn run_shortcut(name: [u8]) -> u32 { note(cell, "shortcut ${std.text.from_utf8_slice(name) ?? ""}"); 1 }
+    fn menu_bar(shown: u32, active: u32) {}
+    fn front() {}
+    fn allowed() -> u32 { 3 }
+    fn ask(which: u32) {}
+    fn login() -> u32 { 0 }
+    fn set_login(on: u32) -> u32 { 1 }
+    fn is_dark() -> u32 { 1 }
+    fn accent() -> u32 { 0x0a7aff }
+    fn copy(text: [u8]) {}
+    fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) { x = 0.0; y = 0.0; w = 1440.0; h = 860.0 }
+}
+
+pub fn blank() -> State { State { cfg: Settings.fresh(), dir: "cfg" } }
+
+/// Sends a straight one-second slide, without lifting.
+fn drag(mut s: State, x0: f32, y0: f32, x1: f32, y1: f32) needs { Mac, FakeDesk, std.sys.Fs } {
+    let cmds = ui.Cmds.new<Msg>()
+    for i in 0..=100u64 {
+        let k = i.to_f32() / 100.0
+        FakeDesk.send(Event {
+            kind: EV_FRAME, fingers: 1, touch: 7, x: x0 + (x1 - x0) * k, y: y0 + (y1 - y0) * k
+            key_ago: 9.0, move_ago: 9.0, t: i.to_f64() * 0.01
+        })
+        update(mut s, .Wake, mut cmds)
+    }
+}
+
+fn lift(mut s: State) needs { Mac, FakeDesk, std.sys.Fs } {
+    let cmds = ui.Cmds.new<Msg>()
+    FakeDesk.send(Event { kind: EV_FRAME })
+    update(mut s, .Wake, mut cmds)
+}
+
+fn count(log: Vec<str>, line: str) -> u64 {
+    let n: u64 = 0
+    for x in log { if x == line { n += 1 } }
+    n
+}
+
+test "sliding up the right edge raises the volume and frees the pointer" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        drag(mut s, 0.97, 0.1, 0.97, 0.9)
+        assert count(FakeDesk.log(), "hold 1") == 1
+        lift(mut s)
+        let log = FakeDesk.log()
+        assert count(log, "media 0") > 20 && count(log, "media 1") == 0
+        assert log[log.len() - 1] == "hold 0"
+    }
+}
+
+test "reversing an edge swaps its keys" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        s.cfg.edges[0].reversed = true
+        drag(mut s, 0.03, 0.1, 0.03, 0.9)
+        assert count(FakeDesk.log(), "media 3") > 20 && count(FakeDesk.log(), "media 2") == 0
+    }
+}
+
+test "arrows are pressed only when a listed player is in front" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        FakeDesk.set_front("com.example.editor")
+        drag(mut s, 0.1, 0.04, 0.9, 0.04)
+        lift(mut s)
+        assert count(FakeDesk.log(), "key 124 0") == 0
+        FakeDesk.set_front("com.apple.Safari")
+        drag(mut s, 0.1, 0.04, 0.9, 0.04)
+        assert count(FakeDesk.log(), "key 124 0") > 4 && count(FakeDesk.log(), "key 123 0") == 0
+    }
+}
+
+test "the launcher opens, follows the finger and launches on lift" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        drag(mut s, 0.1, 0.95, 0.62, 0.95)
+        assert s.hud.items.len() == 7 && s.hud.at > 0
+        let want = s.hud.items[s.hud.at].clone()
+        lift(mut s)
+        assert s.hud.items.is_empty()
+        let did = 0u64
+        for x in FakeDesk.log() { if x.starts_with("open ") || x.starts_with("key ") { did += 1 } }
+        assert did == 1 && !want.name.is_empty()
+    }
+}
+
+test "a second finger closes the launcher without launching" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        drag(mut s, 0.1, 0.95, 0.6, 0.95)
+        let cmds = ui.Cmds.new<Msg>()
+        FakeDesk.send(Event { kind: EV_FRAME, fingers: 2, touch: 7, x: 0.6, y: 0.95, t: 1.1 })
+        update(mut s, .Wake, mut cmds)
+        lift(mut s)
+        assert s.hud.items.is_empty()
+        for x in FakeDesk.log() { assert !x.starts_with("open ") && !x.starts_with("key ") }
+    }
+}
+
+test "open apps mode switches to the chosen process" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        s.cfg.open_apps = true
+        drag(mut s, 0.1, 0.95, 0.9, 0.95)
+        lift(mut s)
+        assert count(FakeDesk.log(), "switch 22") == 1
+    }
+}
+
+test "paused gestures press nothing" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        s.cfg.enabled = false
+        drag(mut s, 0.97, 0.1, 0.97, 0.9)
+        assert count(FakeDesk.log(), "media 0") == 0 && count(FakeDesk.log(), "hold 1") == 0
+    }
+}
+
+test "adding, renaming and removing items is saved" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        let cmds = ui.Cmds.new<Msg>()
+        FakeDesk.send(Event { kind: EV_PICKED })
+        update(mut s, .Wake, mut cmds)
+        let id = s.cfg.items[7].id
+        assert s.cfg.items[7].name == "Maps"
+        update(mut s, .Edit(id), mut cmds)
+        update(mut s, .Rename("Where"), mut cmds)
+        update(mut s, .RemoveItem(1), mut cmds)
+        update(mut s, .Save, mut cmds)
+        let back = load("cfg")
+        assert back.items.len() == 7 && back.items[6].name == "Where"
+    }
+}
+
+test "reset needs a second press, and leaving the page forgets the first" {
+    provide { FakeMac, std.sys.MemFs } {
+        let s = blank()
+        let cmds = ui.Cmds.new<Msg>()
+        s.cfg.spacing = 0.12
+        update(mut s, .ResetAll, mut cmds)
+        assert s.cfg.spacing == 0.12
+        update(mut s, .Go(.Launcher), mut cmds)
+        update(mut s, .ResetAll, mut cmds)
+        assert s.cfg.spacing == 0.12
+        update(mut s, .ResetAll, mut cmds)
+        assert s.cfg.spacing == 0.08
+    }
+}
+
+/// Set EG_SHOTS to a folder to render every screen there as a PNG.
+priv fn shot(s: State, win: Win, w: f32, h: f32, path: str) needs { ui.WindowHost } {
+    let theme: ui.tokens.Theme = if s.cfg.theme == 1 { .Light } else { .Dark }
+    let scene = ui.Scene.open<Msg>(1024, w, h)
+    let sh = ui.Window.open(w, h, "shot", theme, .Headless {})
+    defer sh.close()
+    scene.prefer(.Instant)
+    for _i in 0..3u64 {
+        scene.invalidate()
+        let kind = scene.step_host_with(s, mut sh) { s, mut v => if win == .Main { draw_main(s, mut v) } else { draw_hud(s, mut v) } }
+        sh.encode(scene, kind)
+        let _ = ui.Window.present_offscreen(mut sh, mut scene, kind, false)
+    }
+    assert sh.screenshot(path)
+}
+
+test "every screen renders" {
+    provide { ui.WindowHost, std.sys.SystemEnv } {
+        let dir = std.sys.Env.var("EG_SHOTS") ?? ""
+        if dir.is_empty() || ui.host_capabilities().is_empty() { return }
+        for page in [Page.Trackpad, Page.Launcher, Page.Settings] {
+            for theme in 1..3u64 {
+                let s = blank()
+                s.cfg.theme = theme
+                s.page = page
+                s.allowed = 3
+                s.devices = 1
+                s.finger = .Some((0.95, 0.6))
+                shot(s, .Main, WIN_W, WIN_H, "$dir/${std.text.show(page)}-$theme.png")
+            }
+        }
+        let tuned = blank()
+        tuned.cfg.theme = 1
+        tuned.tune = true
+        tuned.edge = 2
+        tuned.devices = 1
+        shot(tuned, .Main, WIN_W, WIN_H, "$dir/tuned.png")
+        // Tall enough to show everything that normally scrolls.
+        let long = blank()
+        long.cfg.theme = 2
+        long.page = .Settings
+        long.show_players = true
+        shot(long, .Main, WIN_W, 1640.0, "$dir/long.png")
+        let s = blank()
+        s.cfg.theme = 2
+        s.hud = Hud { items: default_items(), at: 2 }
+        let size = hud_size(s.cfg, 7)
+        shot(s, .Hud, size.w, size.h, "$dir/hud.png")
+    }
+}

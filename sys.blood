@@ -1,0 +1,119 @@
+/// The macOS services in `native/edge_mac.m`.
+namespace edgeglide
+
+pub const EV_FRAME: u32 = 1
+pub const EV_MENU: u32 = 2
+pub const EV_PICKED: u32 = 3
+pub const EV_LOOK: u32 = 4
+
+@repr(C) @derive(Copy) pub struct Event {
+    pub kind: u32 = 0
+    pub fingers: u32 = 0
+    pub touch: u32 = 0
+    pub mods: u32 = 0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub key_ago: f32 = 0.0
+    pub move_ago: f32 = 0.0
+    pub t: f64 = 0.0
+}
+
+/// What the app asks of macOS. Tests provide a pretend one.
+pub service Mac {
+    fn start() -> i32
+    fn next(mut e: Event) -> u32
+    fn drain()
+    fn hold(on: u32, x: f32, y: f32)
+    fn pointer(mut x: f32, mut y: f32)
+    fn bands(l: f32, r: f32, t: f32, b: f32, live: u32)
+    fn devices() -> u32
+    fn media_key(key: u32, fine: u32)
+    fn key(code: u32, mods: u32)
+    fn haptic()
+    fn picked(mut out: [u8]) -> u32
+    fn pick_app(tag: u32)
+    fn open_apps() -> u32
+    fn open_app(i: u32, mut out: [u8]) -> u32
+    fn switch_to(pid: i32)
+    fn front_app(mut out: [u8]) -> u32
+    fn open(path: [u8]) -> u32
+    fn run_shortcut(name: [u8]) -> u32
+    fn menu_bar(shown: u32, active: u32)
+    fn front()
+    fn allowed() -> u32
+    fn ask(which: u32)
+    fn login() -> u32
+    fn set_login(on: u32) -> u32
+    fn is_dark() -> u32
+    fn accent() -> u32
+    fn copy(text: [u8])
+    fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32)
+}
+
+/// The C entry points themselves.
+pub extern service MacNative {
+    fn start() -> i32 = "eg_start"
+    fn next(mut e: Event) -> u32 = "eg_next"
+    fn drain() = "eg_drain"
+    fn hold(on: u32, x: f32, y: f32) = "eg_hold"
+    fn pointer(mut x: f32, mut y: f32) = "eg_pointer"
+    fn bands(l: f32, r: f32, t: f32, b: f32, live: u32) = "eg_bands"
+    fn devices() -> u32 = "eg_devices"
+    fn media_key(key: u32, fine: u32) = "eg_media_key"
+    fn key(code: u32, mods: u32) = "eg_key"
+    fn haptic() = "eg_haptic"
+    fn picked(mut out: [u8]) -> u32 = "eg_picked"
+    fn pick_app(tag: u32) = "eg_pick_app"
+    fn open_apps() -> u32 = "eg_open_apps"
+    fn open_app(i: u32, mut out: [u8]) -> u32 = "eg_open_app"
+    fn switch_to(pid: i32) = "eg_switch_to"
+    fn front_app(mut out: [u8]) -> u32 = "eg_front_app"
+    fn open(path: [u8]) -> u32 = "eg_open"
+    fn run_shortcut(name: [u8]) -> u32 = "eg_run_shortcut"
+    fn menu_bar(shown: u32, active: u32) = "eg_menu_bar"
+    fn front() = "eg_front"
+    fn allowed() -> u32 = "eg_allowed"
+    fn ask(which: u32) = "eg_ask"
+    fn login() -> u32 = "eg_login"
+    fn set_login(on: u32) -> u32 = "eg_set_login"
+    fn is_dark() -> u32 = "eg_is_dark"
+    fn accent() -> u32 = "eg_accent"
+    fn copy(text: [u8]) = "eg_copy"
+    fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) = "eg_screen"
+}
+
+pub layer Mac.Live: Mac needs { MacNative } {
+    fn start() -> i32 { MacNative.start() }
+    fn next(mut e: Event) -> u32 { MacNative.next(mut e) }
+    fn drain() { MacNative.drain() }
+    fn hold(on: u32, x: f32, y: f32) { MacNative.hold(on, x, y) }
+    fn pointer(mut x: f32, mut y: f32) { MacNative.pointer(mut x, mut y) }
+    fn bands(l: f32, r: f32, t: f32, b: f32, live: u32) { MacNative.bands(l, r, t, b, live) }
+    fn devices() -> u32 { MacNative.devices() }
+    fn media_key(key: u32, fine: u32) { MacNative.media_key(key, fine) }
+    fn key(code: u32, mods: u32) { MacNative.key(code, mods) }
+    fn haptic() { MacNative.haptic() }
+    fn picked(mut out: [u8]) -> u32 { MacNative.picked(mut out) }
+    fn pick_app(tag: u32) { MacNative.pick_app(tag) }
+    fn open_apps() -> u32 { MacNative.open_apps() }
+    fn open_app(i: u32, mut out: [u8]) -> u32 { MacNative.open_app(i, mut out) }
+    fn switch_to(pid: i32) { MacNative.switch_to(pid) }
+    fn front_app(mut out: [u8]) -> u32 { MacNative.front_app(mut out) }
+    fn open(path: [u8]) -> u32 { MacNative.open(path) }
+    fn run_shortcut(name: [u8]) -> u32 { MacNative.run_shortcut(name) }
+    fn menu_bar(shown: u32, active: u32) { MacNative.menu_bar(shown, active) }
+    fn front() { MacNative.front() }
+    fn allowed() -> u32 { MacNative.allowed() }
+    fn ask(which: u32) { MacNative.ask(which) }
+    fn login() -> u32 { MacNative.login() }
+    fn set_login(on: u32) -> u32 { MacNative.set_login(on) }
+    fn is_dark() -> u32 { MacNative.is_dark() }
+    fn accent() -> u32 { MacNative.accent() }
+    fn copy(text: [u8]) { MacNative.copy(text) }
+    fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) { MacNative.screen(mut x, mut y, mut w, mut h) }
+}
+
+/// The first `n` bytes of a native reply as text; empty if it is not UTF-8.
+pub fn reply(buf: Vec<u8>, n: u32) -> str {
+    std.text.from_utf8_slice(buf.view_of()[0..n.to_u64()]) ?? ""
+}

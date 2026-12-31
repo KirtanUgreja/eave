@@ -1,0 +1,197 @@
+/// What the user can change, and how it is kept on disk.
+namespace edgeglide
+
+@derive(Copy, Eq, Show, std.Json) pub enum Action { Volume, Brightness, Video, Launcher }
+@derive(Copy, Eq, Show, std.Json) pub enum Kind { App, Shortcut, System }
+
+@derive(Copy, Eq, std.Json) pub struct EdgeCfg {
+    pub on: bool
+    pub action: Action
+    pub sens: f32
+    pub reversed: bool
+    pub width: f32
+    pub threshold: f32
+}
+
+/// A launcher entry. `target` is a path, a shortcut's name, or a `SYSTEM` key.
+@derive(Eq, std.Json) pub struct Item { pub id: u64, pub kind: Kind, pub name: str, pub target: str }
+@derive(Eq, std.Json) pub struct Player { pub id: str, pub name: str }
+
+@derive(Eq, std.Json) pub struct Settings {
+    pub enabled: bool
+    /// Left, right, top, bottom: see `edge_ix`.
+    pub edges: Vec<EdgeCfg>
+    pub guarding: Guard
+    /// Index into `KEYS`.
+    pub need_key: u64
+    pub keep_pointer: bool
+    pub haptics: bool
+    pub items: Vec<Item>
+    pub next_id: u64
+    pub open_apps: bool
+    pub by_hold: bool
+    pub spacing: f32
+    /// 0 follows macOS, 1 light, 2 dark.
+    pub theme: u64
+    /// Index into `ACCENTS`; the last follows macOS.
+    pub accent: u64
+    /// 0 top, 1 center, 2 bottom.
+    pub position: u64
+    pub size: u64
+    pub show_name: bool
+    pub menu_icon: bool
+    pub window_at_start: bool
+    pub players: Vec<Player>
+}
+
+pub struct SystemAction { pub key: str, pub name: str, pub symbol: str }
+
+pub const SYSTEM: [SystemAction; 5] = [
+    SystemAction { key: "screenshot", name: "Screenshot", symbol: "camera.viewfinder" },
+    SystemAction { key: "mission", name: "Mission Control", symbol: "rectangle.3.group" },
+    SystemAction { key: "control", name: "Control Center", symbol: "switch.2" },
+    SystemAction { key: "desktop", name: "Show Desktop", symbol: "menubar.dock.rectangle" },
+    SystemAction { key: "lock", name: "Lock Screen", symbol: "lock.fill" },
+]
+
+pub const KEYS: [str; 6] = ["None", "Shift", "Control", "Option", "Command", "Fn"]
+
+pub fn key_bits(ix: u64) -> u32 {
+    match ix { 1 => 1, 2 => 2, 3 => 4, 4 => 8, 5 => 16, _ => 0 }
+}
+
+fn item(id: u64, kind: Kind, name: str, target: str) -> Item {
+    Item { id, kind, name: name.clone(), target: target.clone() }
+}
+
+pub fn default_items() -> Vec<Item> {
+    [
+        item(1, .App, "Safari", "/Applications/Safari.app"),
+        item(2, .App, "Music", "/System/Applications/Music.app"),
+        item(3, .App, "Calendar", "/System/Applications/Calendar.app"),
+        item(4, .App, "Notes", "/System/Applications/Notes.app"),
+        item(5, .System, "Screenshot", "screenshot"),
+        item(6, .System, "Mission Control", "mission"),
+        item(7, .System, "Lock Screen", "lock"),
+    ]
+}
+
+fn player(id: str, name: str) -> Player { Player { id: id.clone(), name: name.clone() } }
+
+pub fn Settings.fresh() -> Settings {
+    let side = EdgeCfg { on: true, action: .Brightness, sens: 1.0, reversed: false, width: 0.09, threshold: 0.04 }
+    Settings {
+        enabled: true
+        edges: [
+            side,
+            EdgeCfg { action: .Volume, ..side },
+            EdgeCfg { action: .Launcher, width: 0.12, ..side },
+            EdgeCfg { action: .Video, width: 0.12, ..side },
+        ]
+        guarding: .Balanced
+        need_key: 0
+        keep_pointer: true
+        haptics: true
+        items: default_items()
+        next_id: 100
+        open_apps: false
+        by_hold: false
+        spacing: 0.08
+        theme: 0
+        accent: 6
+        position: 2
+        size: 1
+        show_name: true
+        menu_icon: true
+        window_at_start: true
+        players: [
+            player("com.apple.Safari", "Safari"),
+            player("com.google.Chrome", "Chrome"),
+            player("org.mozilla.firefox", "Firefox"),
+            player("company.thebrowser.Browser", "Arc"),
+            player("com.brave.Browser", "Brave"),
+            player("com.microsoft.edgemac", "Edge"),
+            player("com.apple.QuickTimePlayerX", "QuickTime Player"),
+            player("org.videolan.vlc", "VLC"),
+            player("com.colliderli.iina", "IINA"),
+            player("com.apple.TV", "TV"),
+        ]
+    }
+}
+
+fn within(x: f32, lo: f32, hi: f32) -> f32 {
+    // Written so that NaN lands on `lo`.
+    if !(x >= lo) { lo } else if x > hi { hi } else { x }
+}
+
+/// Brings a hand-edited or older file back into the ranges the app relies on.
+pub fn Settings.repair(mut s: Settings) {
+    if s.edges.len() != 4 { s.edges = Settings.fresh().edges }
+    for i in 0..4u64 {
+        let e = s.edges[i]
+        e.sens = within(e.sens, 0.25, 3.0)
+        e.width = within(e.width, 0.04, 0.2)
+        e.threshold = within(e.threshold, 0.01, 0.15)
+        s.edges[i] = e
+    }
+    s.spacing = within(s.spacing, 0.04, 0.16)
+    if s.need_key > 5 { s.need_key = 0 }
+    if s.theme > 2 { s.theme = 0 }
+    if s.accent > 6 { s.accent = 6 }
+    if s.position > 2 { s.position = 2 }
+    if s.size > 2 { s.size = 1 }
+    // Ids name rows on screen, so they must be unique.
+    for i in 0..s.items.len() {
+        s.items[i].id = i + 1
+    }
+    s.next_id = s.items.len() + 1
+}
+
+pub fn Settings.rules(s: Settings) -> Rules {
+    let rims = [Rim {}, Rim {}, Rim {}, Rim {}]
+    for i in 0..4u64 {
+        let e = s.edges[i]
+        rims[i] = Rim {
+            on: s.enabled && e.on, width: e.width, threshold: e.threshold
+            hold: s.by_hold && e.action == .Launcher
+        }
+    }
+    Rules { rims, guarding: s.guarding, need_mods: key_bits(s.need_key) }
+}
+
+pub fn folder() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    std.path.join(home, "Library/Application Support/Edgeglide")
+}
+
+pub fn load(dir: str) -> Settings needs { std.sys.Fs } {
+    let path = std.path.join(dir, "settings.json")
+    let text = std.sys.Fs.read_text(path) ?? ""
+    if text.is_empty() { return Settings.fresh() }
+    match (try std.json.decode<Settings>(text)) {
+        .Ok(got) => { got.repair(); got }
+        .Err(_) => {
+            // Keep the unreadable file for the user rather than writing over it.
+            std.sys.Fs.rename(path, std.path.join(dir, "settings.unreadable.json")) ?? ()
+            Settings.fresh()
+        }
+    }
+}
+
+pub fn save(dir: str, s: Settings) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    let path = std.path.join(dir, "settings.json")
+    let part = "${path}.part"
+    std.sys.write_text(part, std.json.encode(s))?
+    std.sys.Fs.rename(part, path)?
+}
+
+pub fn move_item(mut s: Settings, id: u64, down: bool) {
+    for i in 0..s.items.len() {
+        if s.items[i].id == id {
+            if down && i + 1 < s.items.len() { s.items.swap(i, i + 1) }
+            if !down && i > 0 { s.items.swap(i, i - 1) }
+            return
+        }
+    }
+}

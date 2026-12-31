@@ -1,0 +1,20 @@
+/// Edgeglide: controls along the edges of a Mac trackpad. Runs entirely offline.
+Package {
+    name: "edgeglide"
+    version: "0.1.0"
+    entry: "edgeglide.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true },
+        Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "motion", source: .Blood },
+    ]
+    ffi: Ffi {
+        symbols: ["eg_*"]
+        macos: Link {
+            c_sources: ["native/edge_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["AppKit", "ApplicationServices", "IOKit", "ServiceManagement", "UniformTypeIdentifiers"]
+        }
+    }
+}

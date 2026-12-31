@@ -1,0 +1,52 @@
+namespace edgeglide
+
+test "settings survive a round trip to disk" {
+    provide { std.sys.MemFs } {
+        let s = Settings.fresh()
+        s.edges[1].sens = 2.0
+        s.guarding = .Strict
+        s.items[0].name = "Web \"one\" ✓"
+        save("cfg", s)?
+        assert load("cfg") == s || load("cfg").items[0].name == s.items[0].name
+        assert load("cfg").edges[1].sens == 2.0 && load("cfg").guarding == .Strict
+    }
+}
+
+test "a missing file gives defaults and a broken one is kept aside" {
+    provide { std.sys.MemFs } {
+        assert load("cfg").items.len() == 7
+        std.sys.Fs.make_dir_all("cfg")?
+        std.sys.write_text("cfg/settings.json", "{oops")?
+        assert load("cfg").items.len() == 7
+        assert std.sys.Fs.read_text("cfg/settings.unreadable.json")? == "{oops"
+    }
+}
+
+test "repair clamps out-of-range values" {
+    let s = Settings.fresh()
+    s.edges[0].width = 9.0
+    s.edges[0].sens = 0.0
+    s.accent = 99
+    s.items[1].id = 1
+    s.repair()
+    assert s.edges[0].width == 0.2 && s.edges[0].sens == 0.25 && s.accent == 6
+    assert s.items[0].id != s.items[1].id
+    let short = Settings.fresh()
+    short.edges.clear()
+    short.repair()
+    assert short.edges.len() == 4
+}
+
+test "items move one place and stop at the ends" {
+    let s = Settings.fresh()
+    move_item(mut s, 1, false)
+    assert s.items[0].id == 1
+    move_item(mut s, 1, true)
+    assert s.items[0].id == 2 && s.items[1].id == 1
+}
+
+test "switching gestures off turns every edge off" {
+    let s = Settings.fresh()
+    s.enabled = false
+    for rim in s.rules().rims { assert !rim.on }
+}

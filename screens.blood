@@ -1,0 +1,454 @@
+/// The window: a trackpad to set up edges, the launcher's items, and settings.
+namespace edgeglide
+
+pub const WIN_W: f32 = 900.0
+pub const WIN_H: f32 = 640.0
+const PANEL_W: f32 = 276.0
+const COLUMN_W: f32 = 620.0
+const EDGE_NAMES: [str; 4] = ["Left edge", "Right edge", "Top edge", "Bottom edge"]
+const ACTION_NAMES: [str; 4] = ["Volume", "Brightness", "Video", "Launcher"]
+const ACTION_ICONS: [str; 4] = ["speaker.wave.2.fill", "sun.max.fill", "forward.fill", "square.grid.2x2.fill"]
+const TABS: [str; 3] = ["Trackpad", "Launcher", "Settings"]
+
+pub fn action_ix(a: Action) -> u64 {
+    match a { .Volume => 0, .Brightness => 1, .Video => 2, .Launcher => 3 }
+}
+
+pub fn draw_main(s: State, mut v: ui.View<Msg>) {
+    let l = look(s.cfg, s.sys_dark, s.sys_accent)
+    let bg = v.style(ui.Style { bg: .Some(l.bg) })
+    v.col("root", ui.Box { h: .Fill, style: bg }) { mut v =>
+        top_bar(mut v, l, s)
+        match s.page {
+            .Trackpad => trackpad(mut v, l, s)
+            _ => v.scroll("page", ui.Box { h: .Fill, align: .Center }) { mut v =>
+                v.row("center", ui.Box { justify: .Center }) { mut v =>
+                    v.col("column", ui.Box { w: fixed(COLUMN_W), gap: 12.0, pad: ui.Insets { left: 0.0, top: 14.0, right: 0.0, bottom: 32.0 } }) { mut v =>
+                        if s.page == .Launcher { launcher_page(mut v, l, s) } else { settings_page(mut v, l, s) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn top_bar(mut v: ui.View<Msg>, l: Look, s: State) {
+    let words = ink(mut v, 12.5, ui.FACE_MEDIUM, l.muted)
+    let name = ink(mut v, 15.0, ui.FACE_BOLD, l.text)
+    let tab: u64 = match s.page { .Trackpad => 0, .Launcher => 1, .Settings => 2 }
+    v.row("bar", ui.Box { h: fixed(64.0), align: .Center, pad: ui.Insets.xy(28.0, 0.0) }) { mut v =>
+        v.row("brand", ui.Box { w: fixed(150.0), align: .Center, gap: 9.0 }) { mut v =>
+            mark(mut v, l)
+            v.text("name", "Edgeglide", name)
+        }
+        v.space()
+        segments(mut v, l, "tabs", TABS, tab, 330.0) { i => .Go(match i { 0 => .Trackpad, 1 => .Launcher, _ => .Settings }) }
+        v.space()
+        v.row("enabled", ui.Box { w: fixed(150.0), align: .Center, justify: .End, gap: 10.0 }) { mut v =>
+            v.text("label", if s.cfg.enabled { "On" } else { "Paused" }, words)
+            switch(mut v, l, "switch", "Gestures", s.cfg.enabled, .Flip(.Enabled))
+        }
+    }
+}
+
+/// The logo, small: four edges and a finger on the right one.
+fn mark(mut v: ui.View<Msg>, l: Look) {
+    let dim = v.style(ui.Style { bg: .Some(l.accent.with_alpha(0.45)), corners: .Capsule })
+    let lit = v.style(ui.Style { bg: .Some(l.accent), corners: .Capsule })
+    let places: [(f32, f32, f32, f32); 5] = [
+        (0.0, 6.0, 3.0, 10.0), (5.0, 0.0, 12.0, 3.0), (5.0, 19.0, 12.0, 3.0), (19.0, 3.0, 3.0, 16.0), (17.0, 9.0, 7.0, 7.0),
+    ]
+    v.stack("mark", ui.Box { w: fixed(25.0), h: fixed(22.0) }) { mut v =>
+        v.decorative()
+        for i in 0..5u64 {
+            let (x, y, w, h) = places[i]
+            v.col_ix(i, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.rect("bar", ui.Box { w: fixed(w), h: fixed(h), style: if i > 2 { lit } else { dim } })
+            }
+        }
+    }
+}
+
+// ---- Trackpad ---------------------------------------------------------------------------------
+
+fn trackpad(mut v: ui.View<Msg>, l: Look, s: State) {
+    v.col("page", ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets { left: 28.0, top: 8.0, right: 28.0, bottom: 28.0 } }) { mut v =>
+        if s.devices == 0 {
+            card(mut v, l, "none") { mut v => row(mut v, l, "row", "No trackpad found", "Connect a Magic Trackpad, or open the lid.") { mut _v => } }
+        } else if s.allowed & 1 == 0 {
+            card(mut v, l, "warn") { mut v =>
+                row(mut v, l, "ax", "One step left", "Allow Accessibility so slides can press the volume, brightness and arrow keys.") { mut v =>
+                    button(mut v, l, "allow", "Allow", true, .Allow(0))
+                }
+            }
+        }
+        v.row("body", ui.Box { h: .Fill, align: .Center, gap: 32.0 }) { mut v =>
+            v.col("pad_side", ui.Box { gap: 20.0, align: .Center }) { mut v =>
+                pad(mut v, l, s)
+                let small = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center), color: .Some(l.muted) })
+                v.text("hint", edge_hint(s), small)
+            }
+            v.col("panel", ui.Box { w: fixed(PANEL_W) }) { mut v => edge_panel(mut v, l, s) }
+        }
+    }
+}
+
+fn edge_hint(s: State) -> str {
+    let e = s.cfg.edges[s.edge]
+    if !e.on { return "This edge is off." }
+    match e.action {
+        .Volume => "Slide for louder or quieter."
+        .Brightness => "Slide for brighter or darker."
+        .Video => "Slide to skip through a video."
+        .Launcher => "Slide to choose, lift to open."
+    }
+}
+
+const PAD_W: f32 = 528.0
+const PAD_H: f32 = 334.0
+
+/// The trackpad from above: a light bar on each edge, and your finger while it touches.
+fn pad(mut v: ui.View<Msg>, l: Look, s: State) {
+    let w = PAD_W
+    let h = PAD_H
+    let top = if l.dark { rgb(0x262c30) } else { rgb(0xffffff) }
+    let low = if l.dark { rgb(0x1c2124) } else { rgb(0xf8fafa) }
+    let plate = v.style(ui.Style {
+        bg: .Some(top), gradient: .Some(ui.Gradient { from: top, to: low, vertical: true })
+        radius: 26.0, corners: .Squircle, border_w: 1.0, border: .Some(l.line)
+        shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: if l.dark { 0.4 } else { 0.12 }
+    })
+    let active: u64 = if s.seen.phase is .Sliding(e) { edge_ix(e) } else { 9 }
+    v.stack("pad", ui.Box { w: fixed(w), h: fixed(h), style: plate }) { mut v =>
+        for i in 0..4u64 { edge_bar(mut v, l, s, i, active == i) }
+        if s.finger is .Some(f) {
+            let d: f32 = 44.0
+            let halo = v.style(ui.Style { bg: .Some(l.accent.with_alpha(0.22)), corners: .Circle })
+            let dot = v.style(ui.Style { bg: .Some(l.accent), corners: .Circle, border_w: 2.5, border: .Some(rgb(0xffffff)) })
+            let left = ui.clamp01(f.0) * (w - d)
+            let above = (1.0 - ui.clamp01(f.1)) * (h - d)
+            v.col("finger", ui.Box { w: fixed(w), h: fixed(h), pad: ui.Insets { left, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.row("halo", ui.Box { w: fixed(d), h: fixed(d), align: .Center, justify: .Center, style: halo }) { mut v =>
+                    v.rect("dot", ui.Box { w: fixed(22.0), h: fixed(22.0), style: dot })
+                }
+            }
+        }
+    }
+}
+
+/// One edge: its bar, icon and name, all of it clickable. The bar's thickness is the edge's width.
+fn edge_bar(mut v: ui.View<Msg>, l: Look, s: State, i: u64, sliding: bool) {
+    let e = s.cfg.edges[i]
+    let chosen = i == s.edge
+    let side = i < 2
+    let inset: f32 = 12.0
+    let thick = 6.0 + v.spring(EDGE_NAMES[i], (e.width - 0.04) * 90.0, motion.SNAP)
+    let strength: f32 = if sliding || (chosen && e.on) { 1.0 } else if e.on { 0.34 } else { 0.0 }
+    let color = if e.on { l.accent.with_alpha(strength) } else { l.control }
+    let bar = v.style(ui.Style { bg: .Some(color), corners: .Capsule })
+    let fg = if !e.on { l.muted } else if chosen { l.accent } else { l.text }
+    let words = v.style(ui.Style { font: ui.Font.aligned(13.0, if chosen { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center), color: .Some(fg) })
+    let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(l.accent.with_alpha(0.07)), radius: 18.0, corners: .Squircle })
+    // Side edges are tall boxes at the left and right; top and bottom sit between them.
+    let bw: f32 = if side { 118.0 } else { PAD_W - 260.0 }
+    let bh: f32 = if side { PAD_H - 2.0 * inset } else { 92.0 }
+    let x: f32 = match i { 0 => inset, 1 => PAD_W - inset - bw, _ => 130.0 }
+    let y: f32 = if i == 3 { PAD_H - inset - bh } else { inset }
+    v.col_ix(i, ui.Box { w: fixed(PAD_W), h: fixed(PAD_H), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack("hit", ui.Box { w: fixed(bw), h: fixed(bh), style: hit }) { mut v =>
+            v.on_click(.Choose(.Edge, i))
+            v.describe_label(EDGE_NAMES[i])
+            v.row("bar_across", ui.Box { h: .Fill, justify: if i == 1 { .End } else { .Start } }) { mut v =>
+                v.col("bar_down", ui.Box { w: if side { fixed(thick) } else { .Fill }, h: .Fill, justify: if i == 3 { .End } else { .Start } }) { mut v =>
+                    v.rect("bar", ui.Box { h: if side { .Fill } else { fixed(thick) }, style: bar })
+                }
+            }
+            let gap = ui.Insets {
+                left: if i == 0 { 22.0 } else { 0.0 }, right: if i == 1 { 22.0 } else { 0.0 }
+                top: if i == 2 { 22.0 } else { 0.0 }, bottom: if i == 3 { 22.0 } else { 0.0 }
+            }
+            v.col("words", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 5.0, pad: gap }) { mut v =>
+                symbol(mut v, "icon", ACTION_ICONS[action_ix(e.action)], 18.0, fg)
+                v.text("name", if e.on { ACTION_NAMES[action_ix(e.action)] } else { "Off" }, words)
+            }
+        }
+    }
+}
+
+fn dial(mut v: ui.View<Msg>, l: Look, key: str, title: str, shown: str, value: f32, lo: f32, hi: f32, step: f32, d: Dial) {
+    let main = ink(mut v, 13.0, ui.FACE_REGULAR, l.text)
+    let small = ink(mut v, 12.5, ui.FACE_REGULAR, l.muted)
+    v.col(key, ui.Box { gap: 6.0, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+        v.row("top", ui.Box {}) { mut v =>
+            v.text("title", title, main)
+            v.space()
+            v.text("value", shown, small)
+        }
+        slider(mut v, l, "slider", title, value, lo, hi, step, PANEL_W - 32.0) { x => .Turn(d, x) }
+    }
+}
+
+fn percent(x: f32) -> str { "${std.f32.round(x * 100.0).to_u64()}%" }
+
+pub fn times(x: f32) -> str {
+    let n = std.f32.round(x * 100.0).to_u64()
+    let r = n % 100
+    if r < 10 { "${n / 100}.0$r×" } else { "${n / 100}.$r×" }
+}
+
+fn edge_panel(mut v: ui.View<Msg>, l: Look, s: State) {
+    let e = s.cfg.edges[s.edge]
+    let title = ink(mut v, 17.0, ui.FACE_BOLD, l.text)
+    card(mut v, l, "edge") { mut v =>
+        v.row("head", ui.Box { h: fixed(48.0), align: .Center }) { mut v =>
+            v.text("title", EDGE_NAMES[s.edge], title)
+            v.space()
+            switch(mut v, l, "switch", "Edge on", e.on, .Flip(.EdgeOn))
+        }
+        if e.on {
+            v.col("actions", ui.Box { gap: 8.0, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+                for r in 0..2u64 {
+                    v.row_ix(r, ui.Box { gap: 8.0 }) { mut v =>
+                        for c in 0..2u64 { action_tile(mut v, l, r * 2 + c, action_ix(e.action)) }
+                    }
+                }
+            }
+            if e.action != .Launcher { dial(mut v, l, "sens", "Speed", times(e.sens), e.sens, 0.25, 3.0, 0.05, .Sens) }
+            fold(mut v, l, "tune", "Fine-tune", s.tune, .Unfold(.Tune))
+            if s.tune {
+                dial(mut v, l, "width", "Edge width", percent(e.width), e.width, 0.04, 0.2, 0.01, .Width)
+                dial(mut v, l, "threshold", "Slide before it reacts", percent(e.threshold), e.threshold, 0.01, 0.15, 0.01, .Threshold)
+                row(mut v, l, "reverse", "Reverse direction", "") { mut v =>
+                    switch(mut v, l, "switch", "Reverse direction", e.reversed, .Choose(.Direction, if e.reversed { 0 } else { 1 }))
+                }
+            }
+        }
+    }
+}
+
+fn action_tile(mut v: ui.View<Msg>, l: Look, i: u64, chosen: u64) {
+    let on = i == chosen
+    let fg = if on { rgb(0xffffff) } else { l.text }
+    let st = v.style(ui.Style {
+        bg: .Some(if on { l.accent } else { l.control.with_alpha(0.6) }), radius: 12.0, corners: .Squircle, pad: ui.Insets.xy(6.0, 12.0)
+    })
+    let words = v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center), color: .Some(fg) })
+    v.col_ix(i, ui.Box { align: .Center, gap: 5.0, style: st }) { mut v =>
+        v.on_click(.Choose(.Action, i))
+        v.describe_radio(on)
+        symbol(mut v, "icon", ACTION_ICONS[i], 17.0, fg)
+        v.text("name", ACTION_NAMES[i], words)
+    }
+}
+
+// ---- Launcher -----------------------------------------------------------------------------------
+
+fn cross(mut v: ui.View<Msg>, l: Look, label: str, move msg: Msg) {
+    let st = v.style(ui.Style { radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(l.control) })
+    v.row("remove", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        symbol(mut v, "x", "xmark", 11.0, l.muted)
+    }
+}
+
+fn item_row(mut v: ui.View<Msg>, l: Look, s: State, it: Item) {
+    let small = ink(mut v, 11.5, ui.FACE_REGULAR, l.muted)
+    let words = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(l.text), bg: .Some(ui.Color.clear()) })
+    let id = it.id
+    v.row_ix(id, ui.Box { h: fixed(46.0), align: .Center, gap: 10.0 }) { mut v =>
+        v.row("grip", ui.Box { w: fixed(24.0), h: fixed(30.0), align: .Center, justify: .Center }) { mut v =>
+            v.describe_label("Drag to rearrange")
+            // The row follows the finger one place at a time, so its own box is the reference.
+            v.on_drag() { ev =>
+                if ev.kind is .Move && ev.y < ev.rect.y - 12.0 { Option<Msg>.Some(.Shift(id, false)) }
+                else if ev.kind is .Move && ev.y > ev.rect.y + ev.rect.h + 12.0 { Option<Msg>.Some(.Shift(id, true)) }
+                else { Option<Msg>.None }
+            }
+            symbol(mut v, "lines", "line.3.horizontal", 12.0, l.muted)
+        }
+        item_icon(mut v, l, it, 30.0)
+        if s.editing == .Some(id) {
+            v.field("name", "Name", it.name, ui.FieldSpec { w: fixed(220.0), h: fixed(28.0) }) { move t => .Rename(move t) }
+            button(mut v, l, "done", "Done", true, .DoneEdit)
+        } else {
+            v.button_styled("name", it.name, words, .Edit(id))
+        }
+        v.space()
+        v.text("kind", match it.kind { .App => "App", .Shortcut => "Shortcut", .System => "System" }, small)
+        cross(mut v, l, "Remove", .RemoveItem(id))
+    }
+}
+
+fn launcher_page(mut v: ui.View<Msg>, l: Look, s: State) {
+    let sources: [str; 2] = ["My items", "Open apps"]
+    v.row("head", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        heading(mut v, l, "Launcher", if s.cfg.open_apps { "Shows the apps you have open, latest first." } else { "Drag to rearrange. Click a name to change it." })
+        segments(mut v, l, "source", sources, if s.cfg.open_apps { 1 } else { 0 }, 210.0) { i => .Choose(.Source, i) }
+    }
+    if !s.cfg.open_apps {
+        card(mut v, l, "items") { mut v =>
+            for it in s.cfg.items { item_row(mut v, l, s, it) }
+            if s.cfg.items.is_empty() { row(mut v, l, "empty", "Nothing here yet", "Add an app to get started.") { mut _v => } }
+        }
+        v.row("adding", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            button(mut v, l, "add", "Add App…", true, .AddApp)
+            button(mut v, l, "more", if s.add_more { "Fewer choices" } else { "Add Something Else" }, false, .Unfold(.AddMore))
+            v.space()
+            button(mut v, l, "restore", "Restore Defaults", false, .RestoreItems)
+        }
+        if s.add_more {
+            card(mut v, l, "adds") { mut v =>
+                v.row("system", ui.Box { gap: 6.0, pad: ui.Insets.xy(0.0, 11.0) }) { mut v =>
+                    for i in 0..SYSTEM.len() { button(mut v, l, SYSTEM[i].key, SYSTEM[i].name, false, .AddSystem(i)) }
+                }
+                line(mut v, l, "l0")
+                row(mut v, l, "shortcut", "Shortcut", "Its exact name in the Shortcuts app.") { mut v =>
+                    v.field("draft", "Shortcut name", s.draft, ui.FieldSpec { w: fixed(200.0), h: fixed(28.0) }) { move t => .Draft(move t) }
+                    button(mut v, l, "add", "Add", false, .AddShortcut)
+                }
+            }
+        }
+    }
+    let places: [str; 3] = ["Top", "Center", "Bottom"]
+    let sizes: [str; 3] = ["Small", "Regular", "Large"]
+    section(mut v, l, "s1", "How it looks")
+    card(mut v, l, "looks") { mut v =>
+        preview(mut v, l, s)
+        row(mut v, l, "place", "Position", "") { mut v => segments(mut v, l, "seg", places, s.cfg.position, 240.0) { i => .Choose(.Position, i) } }
+        line(mut v, l, "l1")
+        row(mut v, l, "size", "Size", "") { mut v => segments(mut v, l, "seg", sizes, s.cfg.size, 240.0) { i => .Choose(.Size, i) } }
+        line(mut v, l, "l2")
+        row(mut v, l, "name", "Show names", "") { mut v => switch(mut v, l, "switch", "Show names", s.cfg.show_name, .Flip(.ShowName)) }
+    }
+    section(mut v, l, "s2", "How it feels")
+    card(mut v, l, "feels") { mut v =>
+        row(mut v, l, "hold", "Also open by resting a finger", "") { mut v =>
+            switch(mut v, l, "switch", "Also open by resting a finger", s.cfg.by_hold, .Choose(.Opens, if s.cfg.by_hold { 0 } else { 1 }))
+        }
+        line(mut v, l, "l0")
+        row(mut v, l, "haptics", "Tap as items change", "") { mut v => switch(mut v, l, "switch", "Tap as items change", s.cfg.haptics, .Flip(.Haptics)) }
+        line(mut v, l, "l1")
+        row(mut v, l, "spacing", "Slide between items", "Shorter is quicker, longer is steadier.") { mut v =>
+            slider(mut v, l, "slider", "Slide between items", s.cfg.spacing, 0.04, 0.16, 0.01, 240.0) { x => .Turn(.Spacing, x) }
+        }
+    }
+}
+
+fn preview(mut v: ui.View<Msg>, l: Look, s: State) {
+    let desk = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(l.control, l.accent, 0.16)), radius: 10.0, clip_children: true, pad: ui.Insets.all(10.0) })
+    let shell = v.style(ui.Style {
+        bg: .Some(l.card), radius: 16.0, corners: .Squircle, border_w: 1.0, border: .Some(l.line)
+        shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.2
+    })
+    let cell = hud_cell(s.cfg.size) * 0.6
+    let shown: Vec<Item> = []
+    for it in s.cfg.items { if shown.len() < 5 { shown.push(it.clone()) } }
+    let at = shown.len() / 2
+    let place: ui.Justify = match s.cfg.position { 0 => .Start, 1 => .Center, _ => .End }
+    v.col("pad", ui.Box { pad: ui.Insets.xy(0.0, 11.0) }) { mut v => v.col("desk", ui.Box { h: fixed(150.0), align: .Center, justify: place, style: desk }) { mut v =>
+        let h = cell + if s.cfg.show_name { 34.0 } else { 14.0 }
+        v.col("shell", ui.Box { w: fixed(cell * 5.0 + 24.0), h: fixed(h), style: shell }) { mut v => draw_row(mut v, l, s.cfg, shown, at, cell) }
+    } }
+}
+
+// ---- Settings -----------------------------------------------------------------------------------
+
+fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
+    let guards: [str; 3] = ["Off", "Balanced", "Strict"]
+    let modes: [str; 3] = ["Auto", "Light", "Dark"]
+    let about_guard = match s.cfg.guarding {
+        .Off => "Edges react to any touch, at once."
+        .Balanced => "Skips quick or slanted touches, and those just after typing."
+        .Strict => "Wants a longer, straighter slide."
+    }
+    heading(mut v, l, "Settings", "Everything here is saved on this Mac only.")
+
+    section(mut v, l, "s1", "Touch")
+    card(mut v, l, "touch") { mut v =>
+        row(mut v, l, "guard", "Ignore accidental touches", about_guard) { mut v =>
+            segments(mut v, l, "seg", guards, match s.cfg.guarding { .Off => 0, .Balanced => 1, .Strict => 2 }, 240.0) { i => .Choose(.Guarding, i) }
+        }
+        line(mut v, l, "l0")
+        row(mut v, l, "still", "Keep the pointer still", "") { mut v => switch(mut v, l, "switch", "Keep the pointer still", s.cfg.keep_pointer, .Flip(.KeepPointer)) }
+        line(mut v, l, "l1")
+        row(mut v, l, "key", "Hold a key to use edges", "") { mut v =>
+            segments(mut v, l, "keys", KEY_SIGNS, s.cfg.need_key, 330.0) { i => .Choose(.NeedKey, i) }
+        }
+    }
+
+    section(mut v, l, "s2", "Look")
+    card(mut v, l, "look") { mut v =>
+        row(mut v, l, "mode", "Theme", "") { mut v => segments(mut v, l, "seg", modes, s.cfg.theme, 240.0) { i => .Choose(.Theme, i) } }
+        line(mut v, l, "l0")
+        row(mut v, l, "accent", "Color", "") { mut v => accents(mut v, l, s) }
+    }
+
+    section(mut v, l, "s3", "Starting up")
+    card(mut v, l, "start") { mut v =>
+        row(mut v, l, "login", "Open at login", s.note) { mut v => switch(mut v, l, "switch", "Open at login", s.login, .Flip(.Login)) }
+        line(mut v, l, "l0")
+        row(mut v, l, "window", "Show this window when it opens", "") { mut v => switch(mut v, l, "switch", "Show window", s.cfg.window_at_start, .Flip(.AtStart)) }
+        line(mut v, l, "l1")
+        row(mut v, l, "menu", "Show in the menu bar", if s.cfg.menu_icon { "" } else { "Open Edgeglide again to get this window back." }) { mut v =>
+            switch(mut v, l, "switch", "Menu bar", s.cfg.menu_icon, .Flip(.MenuIcon))
+        }
+    }
+
+    section(mut v, l, "s4", "Video")
+    card(mut v, l, "video") { mut v => players(mut v, l, s) }
+
+    section(mut v, l, "s5", "Permissions")
+    card(mut v, l, "permissions") { mut v =>
+        permission(mut v, l, "ax", "Accessibility", "Presses the volume, brightness and arrow keys for you.", s.allowed & 1 != 0, 0)
+        line(mut v, l, "l0")
+        permission(mut v, l, "input", "Input Monitoring", "Notices that you just typed, never which key.", s.allowed & 2 != 0, 1)
+    }
+
+    let small = ink(mut v, 12.0, ui.FACE_REGULAR, l.muted)
+    v.row("foot", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets { left: 4.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.text("version", "Edgeglide $VERSION. Works offline.", small)
+        v.space()
+        button(mut v, l, "copy", "Copy Support Details", false, .CopySupport)
+        button(mut v, l, "reset", if s.sure { "Really Reset?" } else { "Reset Everything" }, s.sure, .ResetAll)
+        button(mut v, l, "quit", "Quit", false, .Quit)
+    }
+}
+
+const KEY_SIGNS: [str; 6] = ["None", "⇧", "⌃", "⌥", "⌘", "fn"]
+
+fn accents(mut v: ui.View<Msg>, l: Look, s: State) {
+    v.row("dots", ui.Box { w: .Hug, gap: 5.0 }) { mut v =>
+        for i in 0..7u64 {
+            let c = rgb(if i < 6 { ACCENTS[i] } else { s.sys_accent })
+            let dot = v.style(ui.Style { bg: .Some(c), corners: .Circle })
+            let ring = v.style(ui.Style { corners: .Circle, border_w: 2.0, border: .Some(if i == s.cfg.accent { c } else { ui.Color.clear() }) })
+            v.row_ix(i, ui.Box { w: fixed(30.0), h: fixed(30.0), align: .Center, justify: .Center, style: ring }) { mut v =>
+                v.on_click(.Choose(.Accent, i))
+                v.describe_label(if i == 6 { "Same as macOS" } else { "Color ${i + 1}" })
+                v.describe_radio(i == s.cfg.accent)
+                v.rect("dot", ui.Box { w: fixed(20.0), h: fixed(20.0), style: dot })
+            }
+        }
+    }
+}
+
+fn players(mut v: ui.View<Msg>, l: Look, s: State) {
+    fold(mut v, l, "fold", "Skipping works in ${s.cfg.players.len()} apps", s.show_players, .Unfold(.Players))
+    if !s.show_players { return }
+    let words = ink(mut v, 13.0, ui.FACE_REGULAR, l.text)
+    for i in 0..s.cfg.players.len() {
+        v.row_ix(i, ui.Box { h: fixed(34.0), align: .Center }) { mut v =>
+            v.text("name", s.cfg.players[i].name, words)
+            v.space()
+            cross(mut v, l, "Remove", .RemovePlayer(i))
+        }
+    }
+    row(mut v, l, "add", "Add another player", "It must use the left and right arrow keys to skip.") { mut v => button(mut v, l, "add", "Add App…", false, .AddPlayer) }
+}
+
+fn permission(mut v: ui.View<Msg>, l: Look, key: str, title: str, detail: str, on: bool, which: u32) {
+    row(mut v, l, key, title, detail) { mut v =>
+        if on { symbol(mut v, "ok", "checkmark.circle.fill", 17.0, l.accent) } else { button(mut v, l, "allow", "Allow", true, .Allow(which)) }
+    }
+}

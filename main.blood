@@ -1,0 +1,55 @@
+/// Edgeglide's entry point: declares the two windows and runs the loop.
+namespace edgeglide
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let theme: ui.tokens.Theme = if look(s.cfg, s.sys_dark, s.sys_accent).dark { .Dark } else { .Light }
+    if s.main_open {
+        sh.window_with(.Main, "Edgeglide", ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.Size { w: WIN_W, h: WIN_H }, min: .Some(ui.Size { w: WIN_W, h: WIN_H }), close: .Ask }
+            theme, capacity: 1024
+        })
+        sh.on_close(.CloseMain)
+        // Permissions change in System Settings without telling anyone.
+        sh.every("poll", std.time.seconds(2), .Poll)
+    }
+    // Always declared: a hidden window keeps the loop receiving touches while settings are closed.
+    sh.window_with(.Hud, "Edgeglide launcher", ui.app.WindowSpec {
+        kind: .OverlayHud {
+            size: hud_size(s.cfg, s.hud.items.len()), origin: .Some(s.hud_at), ignores_mouse: true, visible: !s.hud.items.is_empty()
+        }
+        theme, capacity: 256
+    })
+    sh.fd(s.fd, .Wake)
+    sh.on_quit(.Quit)
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, MacNative, Mac.Live, std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = folder()
+        let cfg = load(dir)
+        let start = cfg.window_at_start
+        let s = State { cfg: move cfg, dir: move dir, main_open: start }
+        s.fd = Mac.start()
+        if s.fd < 0 { return 1 }
+        let r = ui.app.Runner.open<Win, Msg>()
+        defer r.close()
+        r.set_quit_policy(.Explicit)
+        s.refresh()
+        let first = true
+        while r.next(
+            mut s,
+            |s, mut sh| shell(s, mut sh),
+            |w, s, mut v| { if w == .Main { draw_main(s, mut v) } else { draw_hud(s, mut v) } },
+            |mut s, move msg, mut cmds| update(mut s, move msg, mut cmds),
+        ) {
+            if first {
+                // The status item needs the app object that opening a window creates.
+                first = false
+                s.watch()
+                if s.main_open { Mac.front() }
+            }
+        }
+        Mac.hold(0, 0.0, 0.0)
+    }
+    0
+}

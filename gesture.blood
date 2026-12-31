@@ -1,0 +1,182 @@
+/// Decides whether a finger near the rim of the trackpad means it. Pure: no clock, no I/O.
+/// Positions are shares of the trackpad, with (0, 0) at the bottom left.
+namespace edgeglide
+
+@derive(Copy, Eq, Show, std.Json) pub enum Edge { Left, Right, Top, Bottom }
+@derive(Copy, Eq, Show, std.Json) pub enum Guard { Off, Balanced, Strict }
+
+/// What the recogniser needs to know about one edge.
+@derive(Copy) pub struct Rim {
+    pub on: bool = true
+    pub width: f32 = 0.09
+    pub threshold: f32 = 0.04
+    /// Also begins when the finger rests on the edge.
+    pub hold: bool = false
+}
+
+@derive(Copy) pub struct Rules {
+    pub rims: [Rim; 4]
+    pub guarding: Guard = .Balanced
+    /// Modifier bits that must be held; 0 asks for none.
+    pub need_mods: u32 = 0
+}
+
+@derive(Copy) pub struct Touch {
+    pub fingers: u32 = 1
+    pub id: u32 = 1
+    pub x: f32
+    pub y: f32
+    pub t: f64
+    pub mods: u32 = 0
+    /// Seconds between the last key press, or pointer movement, and this touch landing.
+    pub key_ago: f32 = 100.0
+    pub move_ago: f32 = 100.0
+}
+
+@derive(Copy, Eq, Show) pub enum Phase { Idle, Watching, Sliding(Edge), Ignored }
+
+@derive(Copy, Eq, Show) pub enum Move {
+    Nothing
+    /// `forward` is up or right.
+    Began { edge: Edge, forward: bool }
+    /// Travel along the edge since the last report, up or right positive.
+    Slid { edge: Edge, by: f32 }
+    Ended(Edge)
+    /// The finger left the edge or was joined by another; undo rather than commit.
+    Dropped(Edge)
+}
+
+@derive(Copy) pub struct Recognizer {
+    pub phase: Phase = .Idle
+    id: u32 = 0
+    x0: f32 = 0.0
+    y0: f32 = 0.0
+    t0: f64 = 0.0
+    last: f32 = 0.0
+}
+
+@derive(Copy) pub struct Limits { pub slide_s: f64, pub key_s: f32, pub move_s: f32, pub slope: f32, pub reach: f32 }
+
+pub const HOLD_S: f64 = 0.35
+const HOLD_SLOP: f32 = 0.02
+/// How far past its band a finger may wander before the slide is dropped.
+const DRIFT: f32 = 0.22
+
+pub fn limits(g: Guard) -> Limits {
+    match g {
+        .Off => Limits { slide_s: 0.0, key_s: 0.0, move_s: 0.0, slope: 1.0, reach: 1.0 }
+        .Balanced => Limits { slide_s: 0.3, key_s: 0.6, move_s: 0.15, slope: 0.5, reach: 1.0 }
+        .Strict => Limits { slide_s: 0.5, key_s: 1.2, move_s: 0.4, slope: 0.25, reach: 1.75 }
+    }
+}
+
+pub fn edge_ix(e: Edge) -> u64 {
+    match e { .Left => 0, .Right => 1, .Top => 2, .Bottom => 3 }
+}
+
+/// Distance from the rim an edge belongs to.
+pub fn depth(e: Edge, x: f32, y: f32) -> f32 {
+    match e { .Left => x, .Right => 1.0 - x, .Top => 1.0 - y, .Bottom => y }
+}
+
+fn along(e: Edge, x: f32, y: f32) -> f32 {
+    match e { .Left | .Right => y, .Top | .Bottom => x }
+}
+
+fn inside(r: Rules, e: Edge, x: f32, y: f32) -> bool {
+    let rim = r.rims[edge_ix(e)]
+    rim.on && depth(e, x, y) <= rim.width
+}
+
+/// The edge a touch started on, given which way it has moved since: a corner belongs to two.
+fn edge_for(r: Rules, x0: f32, y0: f32, vertical: bool) -> Option<Edge> {
+    let first: Edge = if vertical { .Left } else { .Top }
+    let second: Edge = if vertical { .Right } else { .Bottom }
+    if inside(r, first, x0, y0) { return .Some(first) }
+    if inside(r, second, x0, y0) { return .Some(second) }
+    .None
+}
+
+pub fn feed(mut g: Recognizer, r: Rules, p: Touch) -> Move {
+    if p.fingers == 0 {
+        let was = g.phase
+        g.phase = .Idle
+        return if was is .Sliding(e) { .Ended(e) } else { .Nothing }
+    }
+    if g.phase is .Sliding(e) && (p.fingers > 1 || p.id != g.id) {
+        g.phase = .Ignored
+        return .Dropped(e)
+    }
+    if p.fingers > 1 { g.phase = .Ignored; return .Nothing }
+    if g.phase is .Idle || p.id != g.id {
+        g.id = p.id
+        g.x0 = p.x
+        g.y0 = p.y
+        g.t0 = p.t
+        let lim = limits(r.guarding)
+        let landed = inside(r, .Left, p.x, p.y) || inside(r, .Right, p.x, p.y)
+            || inside(r, .Top, p.x, p.y) || inside(r, .Bottom, p.x, p.y)
+        g.phase = if landed && p.key_ago >= lim.key_s && p.move_ago >= lim.move_s { .Watching } else { .Ignored }
+        return .Nothing
+    }
+    match g.phase {
+        .Watching => watch(mut g, r, p)
+        .Sliding(e) => {
+            if depth(e, p.x, p.y) > r.rims[edge_ix(e)].width + DRIFT {
+                g.phase = .Ignored
+                return .Dropped(e)
+            }
+            let at = along(e, p.x, p.y)
+            let by = at - g.last
+            g.last = at
+            .Slid { edge: e, by }
+        }
+        _ => .Nothing
+    }
+}
+
+fn watch(mut g: Recognizer, r: Rules, p: Touch) -> Move {
+    let dx = p.x - g.x0
+    let dy = p.y - g.y0
+    let vertical = std.f32.abs(dy) >= std.f32.abs(dx)
+    let run = if vertical { std.f32.abs(dy) } else { std.f32.abs(dx) }
+    let stray = if vertical { std.f32.abs(dx) } else { std.f32.abs(dy) }
+    let lim = limits(r.guarding)
+    let held = r.need_mods == 0 || (p.mods & r.need_mods) == r.need_mods
+    if !held { return .Nothing }
+
+    if run <= HOLD_SLOP && p.t - g.t0 >= HOLD_S {
+        for e in [Edge.Top, Edge.Bottom, Edge.Left, Edge.Right] {
+            if r.rims[edge_ix(e)].hold && inside(r, e, g.x0, g.y0) { return begin(mut g, e, p, true) }
+        }
+    }
+    let .Some(e) = edge_for(r, g.x0, g.y0, vertical) else {
+        // Heading into the middle: this is ordinary pointing.
+        if run > HOLD_SLOP * 2.0 { g.phase = .Ignored }
+        return .Nothing
+    }
+    let need = r.rims[edge_ix(e)].threshold * lim.reach
+    if run < need { return .Nothing }
+    if stray > run * lim.slope || depth(e, p.x, p.y) > r.rims[edge_ix(e)].width + 0.03 {
+        g.phase = .Ignored
+        return .Nothing
+    }
+    if p.t - g.t0 < lim.slide_s { return .Nothing }
+    begin(mut g, e, p, if vertical { dy > 0.0 } else { dx > 0.0 })
+}
+
+fn begin(mut g: Recognizer, e: Edge, p: Touch, forward: bool) -> Move {
+    g.phase = .Sliding(e)
+    g.last = along(e, p.x, p.y)
+    .Began { edge: e, forward }
+}
+
+/// Turns continuous travel into whole steps, keeping the remainder.
+@derive(Copy) pub struct Stepper { pub rest: f32 = 0.0 }
+
+pub fn steps(mut s: Stepper, by: f32, per_step: f32) -> i64 {
+    s.rest += by / per_step
+    let whole = std.f32.trunc(s.rest)
+    s.rest -= whole
+    whole.to_i64()
+}

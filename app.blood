@@ -1,0 +1,392 @@
+/// The app's state and what each message does to it.
+namespace edgeglide
+
+pub const VERSION: str = "0.1.0"
+
+@derive(Copy, Eq, Show) pub enum Page { Trackpad, Launcher, Settings }
+/// Parts of the window that stay folded until asked for.
+@derive(Copy, Eq, Show) pub enum Fold { Tune, AddMore, Players }
+@derive(Copy, Eq, Show) pub enum Win { Main, Hud }
+
+/// Yes-or-no settings.
+@derive(Copy, Eq, Show) pub enum Flag { Enabled, EdgeOn, KeepPointer, Haptics, ShowName, MenuIcon, AtStart, Login }
+/// Settings chosen from a short list.
+@derive(Copy, Eq, Show) pub enum Pick { Edge, Action, Direction, Guarding, NeedKey, Source, Opens, Theme, Accent, Position, Size }
+@derive(Copy, Eq, Show) pub enum Dial { Sens, Width, Threshold, Spacing }
+
+@derive(Eq) pub enum Msg {
+    Wake
+    Save
+    Poll
+    Go(Page)
+    Unfold(Fold)
+    Flip(Flag)
+    Choose(Pick, u64)
+    Turn(Dial, f32)
+    CloseMain
+    Quit
+    AddApp
+    AddPlayer
+    AddSystem(u64)
+    Draft(str)
+    AddShortcut
+    RemoveItem(u64)
+    RemovePlayer(u64)
+    Shift(u64, bool)
+    Edit(u64)
+    Rename(str)
+    DoneEdit
+    RestoreItems
+    ResetAll
+    Allow(u32)
+    CopySupport
+}
+
+/// The launcher. It is on screen while it has items.
+pub struct Hud { pub items: Vec<Item> = [], pub at: u64 = 0 }
+
+pub struct State {
+    pub cfg: Settings
+    pub dir: str
+    pub fd: i32 = -1
+    pub page: Page = .Trackpad
+    pub edge: u64 = 1
+    pub main_open: bool = true
+    pub tune: bool = false
+    /// Reset was pressed once and waits for a second press.
+    pub sure: bool = false
+    pub add_more: bool = false
+    pub show_players: bool = false
+    pub hud: Hud = Hud {}
+    pub hud_at: ui.app.Point = ui.app.Point { x: 0.0, y: 0.0 }
+    pub seen: Recognizer = Recognizer {}
+    pub stepper: Stepper = Stepper {}
+    pub pointer: ui.app.Point = ui.app.Point { x: 0.0, y: 0.0 }
+    pub finger: Option<(f32, f32)> = .None
+    pub sys_dark: bool = true
+    pub sys_accent: u32 = 0x0a7aff
+    pub allowed: u32 = 0
+    pub devices: u32 = 0
+    pub login: bool = false
+    pub draft: str = ""
+    pub editing: Option<u64> = .None
+    pub saving: bool = false
+    pub note: str = ""
+}
+
+/// Share of the edge one quarter-step of volume or brightness takes: a full slide covers the range.
+const FINE_STEP: f32 = 0.9 / 64.0
+const SKIP_STEP: f32 = 0.06
+
+pub fn State.watch(s: State) needs { Mac } {
+    let w = [0.0f32, 0.0, 0.0, 0.0]
+    for i in 0..4u64 {
+        if s.cfg.enabled && s.cfg.edges[i].on { w[i] = s.cfg.edges[i].width }
+    }
+    let live = s.main_open && s.page == .Trackpad
+    Mac.bands(w[0], w[1], w[2], w[3], if live { 1 } else { 0 })
+    Mac.menu_bar(if s.cfg.menu_icon { 1 } else { 0 }, if s.cfg.enabled { 1 } else { 0 })
+}
+
+pub fn State.refresh(mut s: State) needs { Mac } {
+    s.allowed = Mac.allowed()
+    s.devices = Mac.devices()
+    s.login = Mac.login() == 1
+    s.sys_dark = Mac.is_dark() == 1
+    s.sys_accent = Mac.accent()
+}
+
+fn State.changed(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
+    s.watch()
+    if !s.saving {
+        s.saving = true
+        cmds.after(std.time.millis(400), .Save)
+    }
+}
+
+fn State.drop_slide(mut s: State) needs { Mac } {
+    s.hud = Hud {}
+    Mac.hold(0, 0.0, 0.0)
+}
+
+fn State.touch(mut s: State, e: Event) needs { Mac } {
+    s.finger = if e.fingers == 1 { .Some((e.x, e.y)) } else { .None }
+    let fresh = s.seen.phase is .Idle
+    let p = Touch {
+        fingers: e.fingers, id: e.touch, x: e.x, y: e.y, t: e.t, mods: e.mods, key_ago: e.key_ago, move_ago: e.move_ago
+    }
+    let did = feed(mut s.seen, s.cfg.rules(), p)
+    if fresh && s.seen.phase is .Watching {
+        let x: f32 = 0.0
+        let y: f32 = 0.0
+        Mac.pointer(mut x, mut y)
+        s.pointer = ui.app.Point { x, y }
+    }
+    match did {
+        .Nothing => {}
+        .Began { edge, forward } => {
+            s.stepper = Stepper {}
+            if s.cfg.keep_pointer { Mac.hold(1, s.pointer.x, s.pointer.y) }
+            if s.cfg.edges[edge_ix(edge)].action == .Launcher { s.open_hud(edge, forward) }
+        }
+        .Slid { edge, by } => s.slid(s.cfg.edges[edge_ix(edge)], by)
+        .Ended(_) => {
+            Mac.hold(0, 0.0, 0.0)
+            if s.hud.at < s.hud.items.len() { launch(s.hud.items[s.hud.at]) }
+            s.hud = Hud {}
+        }
+        .Dropped(_) => s.drop_slide()
+    }
+}
+
+fn State.slid(mut s: State, cfg: EdgeCfg, by: f32) needs { Mac } {
+    let way = if cfg.reversed { -by } else { by }
+    match cfg.action {
+        .Volume => press(steps(mut s.stepper, way * cfg.sens, FINE_STEP), 0, 1)
+        .Brightness => press(steps(mut s.stepper, way * cfg.sens, FINE_STEP), 2, 3)
+        .Video => {
+            let n = steps(mut s.stepper, way * cfg.sens, SKIP_STEP)
+            if n != 0 && s.in_player() {
+                for _i in 0..std.num.min(std.i64.abs(n), 6) { Mac.key(if n > 0 { 124 } else { 123 }, 0) }
+            }
+        }
+        .Launcher => {
+            let count = s.hud.items.len().to_i64()
+            if count == 0 { return }
+            let n = steps(mut s.stepper, way, s.cfg.spacing)
+            let to = std.num.clamp(s.hud.at.to_i64() + n, 0, count - 1).to_u64()
+            let buzz = to != s.hud.at
+            s.hud.at = to
+            if buzz && s.cfg.haptics { Mac.haptic() }
+        }
+    }
+}
+
+fn press(n: i64, up: u32, down: u32) needs { Mac } {
+    for _i in 0..std.num.min(std.i64.abs(n), 16) { Mac.media_key(if n > 0 { up } else { down }, 1) }
+}
+
+fn State.in_player(s: State) -> bool needs { Mac } {
+    let buf = Vec.filled<u8>(512, 0)
+    let n = Mac.front_app(mut buf)
+    let id = reply(buf, n)
+    for p in s.cfg.players { if p.id == id { return true } }
+    false
+}
+
+/// How many launcher cells fit on screen at once; more than this and the row scrolls.
+pub const HUD_MAX: u64 = 9
+pub fn hud_cell(size: u64) -> f32 { match size { 0 => 58.0, 2 => 94.0, _ => 74.0 } }
+
+pub fn hud_size(cfg: Settings, count: u64) -> ui.Size {
+    let cell = hud_cell(cfg.size)
+    let n = std.num.clamp(count, 1, HUD_MAX).to_f32()
+    let w = n * cell + 28.0
+    ui.Size { w: if w < 200.0 { 200.0 } else { w }, h: cell + 28.0 + if cfg.show_name { 22.0 } else { 0.0 } }
+}
+
+fn State.open_hud(mut s: State, edge: Edge, forward: bool) needs { Mac } {
+    let items: Vec<Item> = []
+    if s.cfg.open_apps {
+        let buf = Vec.filled<u8>(4096, 0)
+        for i in 0..Mac.open_apps() {
+            let got = reply(buf, Mac.open_app(i, mut buf))
+            let part = got.split("\t")
+            if part.len() == 3 {
+                items.push(Item { id: i.to_u64() + 1, kind: .App, name: part[1].clone(), target: "${part[2]}\t${part[0]}" })
+            }
+        }
+    } else {
+        items = s.cfg.items.clone()
+    }
+    if items.is_empty() { return }
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    let w: f32 = 0.0
+    let h: f32 = 0.0
+    Mac.screen(mut x, mut y, mut w, mut h)
+    let size = hud_size(s.cfg, items.len())
+    let top = match s.cfg.position { 0 => y + h - size.h - 40.0, 1 => y + (h - size.h) * 0.5, _ => y + 40.0 }
+    s.hud_at = ui.app.Point { x: std.f32.round(x + (w - size.w) * 0.5), y: std.f32.round(top) }
+    // Start at the end the finger is moving away from, so the whole row is ahead of it.
+    let right = forward != s.cfg.edges[edge_ix(edge)].reversed
+    let at = if right { 0 } else { items.len() - 1 }
+    s.hud = Hud { items: move items, at }
+}
+
+fn launch(it: Item) needs { Mac } {
+    match it.kind {
+        .App => {
+            // An open app carries its process id ahead of its path.
+            let part = it.target.split("\t")
+            if part.len() == 2 { Mac.switch_to((std.num.parse_i64(part[0]) ?? 0).to_i32()) } else {
+                let _ = Mac.open(std.bytes.of_str(it.target))
+            }
+        }
+        .Shortcut => { let _ = Mac.run_shortcut(std.bytes.of_str(it.target)) }
+        .System => match it.target {
+            "screenshot" => { let _ = Mac.open(std.bytes.of_str("/System/Applications/Utilities/Screenshot.app")) }
+            "mission" => { let _ = Mac.open(std.bytes.of_str("/System/Applications/Mission Control.app")) }
+            "control" => Mac.key(8, 16)
+            "desktop" => Mac.key(103, 16)
+            "lock" => Mac.key(12, 10)
+            _ => {}
+        }
+    }
+}
+
+fn State.add_item(mut s: State, kind: Kind, name: str, target: str) {
+    s.cfg.items.push(Item { id: s.cfg.next_id, kind, name: name.clone(), target: target.clone() })
+    s.cfg.next_id += 1
+}
+
+fn State.wake(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
+    Mac.drain()
+    let e = Event {}
+    while Mac.next(mut e) == 1 {
+        match e.kind {
+            1 => s.touch(e)
+            2 => match e.touch {
+                1 => s.show_main()
+                2 => { s.cfg.enabled = !s.cfg.enabled; s.drop_slide(); s.changed(mut cmds) }
+                _ => cmds.send(.Quit)
+            }
+            3 => {
+                let buf = Vec.filled<u8>(4096, 0)
+                let part = reply(buf, Mac.picked(mut buf)).split("\t")
+                if part.len() == 3 {
+                    if e.touch == 0 { s.add_item(.App, part[1], part[0]) } else if !part[2].is_empty() {
+                        s.cfg.players.push(Player { id: part[2].clone(), name: part[1].clone() })
+                    }
+                    s.changed(mut cmds)
+                }
+            }
+            _ => s.refresh()
+        }
+    }
+}
+
+pub fn State.show_main(mut s: State) needs { Mac } {
+    s.main_open = true
+    s.refresh()
+    s.watch()
+    Mac.front()
+}
+
+fn State.flip(mut s: State, f: Flag) needs { Mac } {
+    match f {
+        .Enabled => { s.cfg.enabled = !s.cfg.enabled; s.drop_slide() }
+        .EdgeOn => s.cfg.edges[s.edge].on = !s.cfg.edges[s.edge].on
+        .KeepPointer => s.cfg.keep_pointer = !s.cfg.keep_pointer
+        .Haptics => s.cfg.haptics = !s.cfg.haptics
+        .ShowName => s.cfg.show_name = !s.cfg.show_name
+        .MenuIcon => s.cfg.menu_icon = !s.cfg.menu_icon
+        .AtStart => s.cfg.window_at_start = !s.cfg.window_at_start
+        .Login => {
+            let done = Mac.set_login(if s.login { 0 } else { 1 })
+            s.login = Mac.login() == 1
+            s.note = if done == 1 { "" } else { "macOS did not allow it. Move Edgeglide to Applications and try again." }
+        }
+    }
+}
+
+fn State.choose(mut s: State, p: Pick, i: u64) {
+    match p {
+        .Edge => s.edge = i
+        .Action => s.cfg.edges[s.edge].action = match i { 0 => .Volume, 1 => .Brightness, 2 => .Video, _ => .Launcher }
+        .Direction => s.cfg.edges[s.edge].reversed = i == 1
+        .Guarding => s.cfg.guarding = match i { 0 => .Off, 1 => .Balanced, _ => .Strict }
+        .NeedKey => s.cfg.need_key = i
+        .Source => s.cfg.open_apps = i == 1
+        .Opens => s.cfg.by_hold = i == 1
+        .Theme => s.cfg.theme = i
+        .Accent => s.cfg.accent = i
+        .Position => s.cfg.position = i
+        .Size => s.cfg.size = i
+    }
+}
+
+pub fn State.support(s: State) -> str {
+    let kinds = ""
+    for i in 0..4u64 {
+        let e = s.cfg.edges[i]
+        let on = if e.on { "on" } else { "off" }
+        kinds.push("  ${std.text.show(e.action)} ($on) width ${(e.width * 100.0).to_u64()}% threshold ${(e.threshold * 100.0).to_u64()}%\n")
+    }
+    "Edgeglide $VERSION\nTrackpads: ${s.devices}\nPermission bits: ${s.allowed}\nGuard: ${std.text.show(s.cfg.guarding)}\nEdges (left, right, top, bottom):\n$kinds"
+}
+
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Fs } {
+    match move msg {
+        .Wake => s.wake(mut cmds)
+        .Save => {
+            s.saving = false
+            s.note = if (try save(s.dir, s.cfg)) is .Err(_) { "Your settings could not be saved." } else { "" }
+        }
+        .Poll => {
+            let was = s.allowed
+            s.refresh()
+            if was != s.allowed { s.watch() }
+        }
+        .Go(p) => { s.page = p; s.sure = false; s.editing = .None; s.finger = .None; s.refresh(); s.watch() }
+        .Unfold(f) => match f {
+            .Tune => s.tune = !s.tune
+            .AddMore => s.add_more = !s.add_more
+            .Players => s.show_players = !s.show_players
+        }
+        .Flip(f) => { s.flip(f); if f != .Login { s.changed(mut cmds) } }
+        .Choose(p, i) => { s.choose(p, i); if p != .Edge { s.changed(mut cmds) } }
+        .Turn(d, x) => {
+            match d {
+                .Sens => s.cfg.edges[s.edge].sens = x
+                .Width => s.cfg.edges[s.edge].width = x
+                .Threshold => s.cfg.edges[s.edge].threshold = x
+                .Spacing => s.cfg.spacing = x
+            }
+            s.changed(mut cmds)
+        }
+        .CloseMain => { s.main_open = false; s.finger = .None; s.watch() }
+        .Quit => {
+            Mac.hold(0, 0.0, 0.0)
+            if s.saving { save(s.dir, s.cfg) ?? () }
+            cmds.quit()
+        }
+        .AddApp => Mac.pick_app(0)
+        .AddPlayer => Mac.pick_app(1)
+        .AddSystem(i) => { s.add_item(.System, SYSTEM[i].name, SYSTEM[i].key); s.changed(mut cmds) }
+        .Draft(t) => s.draft = t
+        .AddShortcut => {
+            let name = s.draft.trim().clone()
+            if !name.is_empty() {
+                s.add_item(.Shortcut, name, name)
+                s.draft = ""
+                s.changed(mut cmds)
+            }
+        }
+        .RemoveItem(id) => {
+            let kept: Vec<Item> = []
+            for it in s.cfg.items { if it.id != id { kept.push(it.clone()) } }
+            s.cfg.items = move kept
+            s.changed(mut cmds)
+        }
+        .RemovePlayer(i) => {
+            let kept: Vec<Player> = []
+            for j in 0..s.cfg.players.len() { if j != i { kept.push(s.cfg.players[j].clone()) } }
+            s.cfg.players = move kept
+            s.changed(mut cmds)
+        }
+        .Shift(id, down) => { move_item(mut s.cfg, id, down); s.changed(mut cmds) }
+        .Edit(id) => s.editing = .Some(id)
+        .Rename(t) => {
+            if s.editing is .Some(id) {
+                for i in 0..s.cfg.items.len() { if s.cfg.items[i].id == id { s.cfg.items[i].name = t.clone() } }
+                s.changed(mut cmds)
+            }
+        }
+        .DoneEdit => s.editing = .None
+        .RestoreItems => { s.cfg.items = default_items(); s.editing = .None; s.changed(mut cmds) }
+        .ResetAll => if s.sure { s.sure = false; s.cfg = Settings.fresh(); s.changed(mut cmds) } else { s.sure = true }
+        .Allow(which) => Mac.ask(which)
+        .CopySupport => { Mac.copy(std.bytes.of_str(s.support())); s.note = "Copied." }
+    }
+}
