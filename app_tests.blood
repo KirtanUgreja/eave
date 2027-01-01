@@ -134,10 +134,10 @@ test "arrows are pressed only when a listed player is in front" {
         FakeDesk.set_front("com.example.editor")
         drag(mut s, 0.1, 0.04, 0.9, 0.04)
         lift(mut s)
-        assert count(FakeDesk.log(), "key 124 0") == 0
-        FakeDesk.set_front("com.apple.Safari")
+        assert count(FakeDesk.log(), "key ${arrow(true)} 0") == 0
+        FakeDesk.set_front(s.cfg.players[0].id)
         drag(mut s, 0.1, 0.04, 0.9, 0.04)
-        assert count(FakeDesk.log(), "key 124 0") > 4 && count(FakeDesk.log(), "key 123 0") == 0
+        assert count(FakeDesk.log(), "key ${arrow(true)} 0") > 4 && count(FakeDesk.log(), "key ${arrow(false)} 0") == 0
     }
 }
 
@@ -145,7 +145,7 @@ test "the launcher opens, follows the finger and launches on lift" {
     provide { FakeMac, std.sys.MemFs } {
         let s = blank()
         drag(mut s, 0.1, 0.95, 0.62, 0.95)
-        assert s.hud.items.len() == 7 && s.hud.at > 0
+        assert s.hud.items.len() == default_items().len() && s.hud.at > 0
         let want = s.hud.items[s.hud.at].clone()
         lift(mut s)
         assert s.hud.items.is_empty()
@@ -193,14 +193,15 @@ test "adding, renaming and removing items is saved" {
         let cmds = ui.Cmds.new<Msg>()
         FakeDesk.send(Event { kind: EV_PICKED })
         update(mut s, .Wake, mut cmds)
-        let id = s.cfg.items[7].id
-        assert s.cfg.items[7].name == "Maps"
+        let had = default_items().len()
+        let id = s.cfg.items[had].id
+        assert s.cfg.items[had].name == "Maps"
         update(mut s, .Edit(id), mut cmds)
         update(mut s, .Rename("Where"), mut cmds)
         update(mut s, .RemoveItem(1), mut cmds)
         update(mut s, .Save, mut cmds)
         let back = load("cfg")
-        assert back.items.len() == 7 && back.items[6].name == "Where"
+        assert back.items.len() == had && back.items[had - 1].name == "Where"
     }
 }
 
@@ -349,7 +350,7 @@ test "an app set up to skip gets arrow keys without being a listed player" {
         let s = with_maps()
         FakeDesk.set_front("com.apple.Maps")
         drag(mut s, 0.1, 0.04, 0.9, 0.04)
-        assert count(FakeDesk.log(), "key 124 0") > 4
+        assert count(FakeDesk.log(), "key ${arrow(true)} 0") > 4
     }
 }
 

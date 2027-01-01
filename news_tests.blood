@@ -25,8 +25,8 @@ test "a newer version is offered in the window while that is open, and on a card
         assert win_height(s) > win_height(blank())
         let away = found("9.1.0", false)
         assert card_wanted(away)
-        // Top right, inside the screen of the pretend Mac.
-        assert away.card_at.x == 1440.0 - CARD.w - 14.0 && away.card_at.y == 860.0 - CARD.h - 14.0
+        // Top right, inside the pretend screen. Windows counts down from its top.
+        assert away.card_at.x == 1440.0 - CARD.w - 14.0 && away.card_at.y == down_screen(0.0, 860.0, CARD.h, 14.0)
         // The card keeps the loop going by itself, so the launcher's hidden window is not needed too.
         assert !hud_wanted(away)
         assert away.offer_words().0 == "Eave 9.1.0 is ready"

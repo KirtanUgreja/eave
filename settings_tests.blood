@@ -14,10 +14,10 @@ test "settings survive a round trip to disk" {
 
 test "a missing file gives defaults and a broken one is kept aside" {
     provide { std.sys.MemFs } {
-        assert load("cfg").items.len() == 7
+        assert load("cfg").items.len() == default_items().len()
         std.sys.Fs.make_dir_all("cfg")?
         std.sys.write_text("cfg/settings.json", "{oops")?
-        assert load("cfg").items.len() == 7
+        assert load("cfg").items.len() == default_items().len()
         assert std.sys.Fs.read_text("cfg/settings.unreadable.json")? == "{oops"
     }
 }

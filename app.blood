@@ -1,7 +1,7 @@
 /// The app's state and what each message does to it.
 namespace eave
 
-pub const VERSION: str = "0.5.0"
+pub const VERSION: str = "0.5.1"
 
 @derive(Copy, Eq, Show) pub enum Page { Trackpad, Launcher, Settings }
 /// Parts of the window that stay folded until asked for.
