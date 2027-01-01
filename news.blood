@@ -61,7 +61,7 @@ pub fn State.offer_words(s: State) -> (str, str) {
         .Placed => ("Eave ${s.newest} is installed", "It opens in a moment. If it does not, quit Eave and open it again.")
         .Unfetched => ("The update did not arrive", "Check your connection, then try again.")
         .Refused => ("Eave refused the update", "What arrived is not a newer Eave signed by this project. Nothing was changed.")
-        .Stuck => ("Eave could not replace itself", "Use the install line on its GitHub page instead. Nothing was changed.")
+        .Stuck => ("Eave could not replace itself", "Check that it is in Applications, or download it again. Nothing was changed.")
         .OldMac => ("Eave ${s.newest} needs a newer macOS", "Update macOS first. Nothing was changed.")
         _ => ("Eave ${s.newest} is ready", "You have $VERSION. Your settings stay as they are.")
     }

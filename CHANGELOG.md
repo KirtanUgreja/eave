@@ -2,6 +2,24 @@
 
 What is new in each release, newest first. Every change raises the version, but only some versions are released, so numbers can be missing here.
 
+## 0.7.0, for testing
+
+1 January 2027 · [Download](https://github.com/KirtanUgreja/eave/releases/tag/v0.7.0)
+
+A test release. Eave does not offer it as an update, and the normal download is still 0.6.0.
+
+- **Windows, for the first time.** It has the edges, corners, launcher, per-app edges and tour. It has only been tested with pretend touches, never on a real touchpad. [What is different there](docs/how-it-works.md#on-windows).
+- **Intel Macs.** The Mac app now runs on both kinds of Mac. Nobody has tried it on a real Intel Mac yet.
+
+If you try either, [say how it went](https://github.com/KirtanUgreja/eave/issues/new/choose), also when everything works.
+
+## 0.6.0
+
+1 January 2027 · [Download](https://github.com/KirtanUgreja/eave/releases/tag/v0.6.0)
+
+- **A DMG.** Download it, drag Eave to Applications, and allow it once in System Settings. You no longer need Terminal. The [README](README.md#install) has the steps.
+- **Fixed:** an update could wait for ever if macOS did not answer when Eave started its update helper.
+
 ## 0.4.0
 
 31 December 2026 · [Download](https://github.com/KirtanUgreja/eave/releases/tag/v0.4.0)

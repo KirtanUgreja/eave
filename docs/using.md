@@ -24,20 +24,21 @@ When there is a new version, Eave offers it once: in its window, or on a small c
 
 **Later** puts it off. It stays in the menu bar icon's menu and under **Settings → Updates**, where you can also look right away or turn the daily check off.
 
-Versions before 0.4.0 cannot update themselves. For those, run the [install line](../README.md#install) again.
+Versions before 0.4.0 cannot update themselves. For those, [download Eave](../README.md#install) again.
 
 ## Fixes
 
 | Problem | Try |
 |---|---|
+| macOS will not open Eave | Press **Done**. Only then press **Open Anyway** in **System Settings → Privacy & Security**, under **Security**. The button only appears after you try to open Eave, and goes away after about an hour. If it is not there, open Eave again. |
 | Nothing happens | Check the switch at the top right, then **Settings → Permission**. If **Only work while I hold** is set, hold that key. |
-| It is allowed, but still nothing | In System Settings → Accessibility, remove Eave with **−**, then press **Allow** in the app again. |
+| It is allowed, but still nothing | In **System Settings → Privacy & Security → Accessibility** (**System & App Protection Override** on some newer versions of macOS), remove Eave with **−**, then press **Allow** in the app again. |
 | An edge reacts by accident | Choose **Firm** in Settings, make the edge narrower, or require a key. |
 | An edge reacts too late | Lower **Starts after sliding**, or choose **Off** for accidental touches. |
 | A video does not skip | Add the player under **Settings → Skip video**. It must use the arrow keys. |
-| An update does not work | The card says why. The install line in the [README](../README.md#install) always gets the newest version. |
+| An update does not work | The card says why. Eave has to be in Applications, not in the DMG. The [README](../README.md#install) always has the newest version. |
 | The window is gone | Choose **Settings…** from the menu bar icon, or open the app again. |
 
 ## Remove it
 
-Quit Eave and delete the app, or run the install line with `| sh -s -- --remove` at the end. Your settings are in `~/Library/Application Support/Eave`.
+Quit Eave and delete it from Applications. If you use Terminal, the [install line](../README.md#install) with `| sh -s -- --remove` at the end does the same. Your settings are in `~/Library/Application Support/Eave`.

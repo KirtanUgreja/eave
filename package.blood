@@ -1,7 +1,7 @@
 /// Eave: controls along the edges of a trackpad, on macOS and Windows. It never goes online itself.
 Package {
     name: "eave"
-    version: "0.5.2"
+    version: "0.7.0"
     entry: "eave.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },

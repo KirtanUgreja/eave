@@ -35,7 +35,7 @@ main() {
     (cd "$work" && shasum -a 256 -c Eave.zip.sha256 >/dev/null 2>&1) || stop "The download is damaged. Nothing was installed."
     ditto -x -k "$work/Eave.zip" "$work/new"
     codesign --verify --strict -R="$signer" "$work/new/Eave.app" 2>/dev/null || stop "The app is not signed by this project. Nothing was installed."
-    # Releases before 0.5.0 are for Apple silicon only.
+    # Releases before 0.7.0 are for Apple silicon only.
     if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" != 1 ]; then
         file "$work/new/Eave.app/Contents/MacOS/eave" | grep -q x86_64 || stop "This release does not run on Intel Macs yet. Nothing was installed."
     fi

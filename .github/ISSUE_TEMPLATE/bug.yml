@@ -21,9 +21,9 @@ body:
   - type: input
     id: mac
     attributes:
-      label: Mac and macOS version
-      description: Apple menu, then About This Mac. Say so if you use a separate Magic Trackpad.
-      placeholder: MacBook Air M2, macOS 15.5
+      label: Computer and system version
+      description: On a Mac: Apple menu, then About This Mac. On Windows: Settings, System, About. Say so if your trackpad is a separate one.
+      placeholder: MacBook Air M2, macOS 15.5, or ThinkPad X1, Windows 11
     validations:
       required: true
   - type: textarea

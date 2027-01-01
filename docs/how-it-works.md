@@ -80,6 +80,6 @@ It is written once, in `app.blood`, and every change raises it: `./version.sh pa
 
 ## Release
 
-First add what is new to `CHANGELOG.md`. `./release.sh` builds `dist/Eave.zip` and its checksum, and prints the line that publishes them. The release's tag must be `v` and the version, such as `v0.4.0`: once a day, Eave compares it with its own and offers the update. Both that and `install.sh` take the latest release, and refuse any app not signed with the project's certificate. That certificate is not from Apple, so a zip downloaded in a browser is blocked by macOS, while the script's download opens.
+First add what is new to `CHANGELOG.md`. `./release.sh` builds `dist/Eave.dmg` for people, `dist/Eave.zip` with its checksum for `install.sh` and updates, and prints the line that publishes them. The release's tag must be `v` and the version, such as `v0.4.0`: once a day, Eave compares it with its own and offers the update. Both that and `install.sh` take the latest release, and refuse any app not signed with the project's certificate. That certificate is not from Apple, so macOS blocks a download from a browser until you press **Open Anyway**, while the script's download opens. `dmg.sh` makes the DMG, and can be tried without a release.
 
 The website, https://eave.byku.dev, is kept in a repository of its own.

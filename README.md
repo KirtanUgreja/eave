@@ -6,7 +6,7 @@
 
 Slide along the edges of your Mac's trackpad to change the volume or brightness, skip through a video, or open an app.
 
-Free, open source and written in [Blood](https://blood-lang.org). A 2.8 MB download for Apple silicon Macs with macOS 15 or later. Intel Macs are coming soon, and Windows is planned.
+Free, open source and written in [Blood](https://blood-lang.org). A 2.5 MB download for Apple silicon Macs with macOS 15 or later. Intel Macs are coming soon, and Windows is planned.
 
 <a href="https://eave.byku.dev"><img src="docs/images/film.webp" width="800" alt="The Eave film. A finger slides along each edge of a trackpad to change the volume and brightness, skip ahead and open an app."></a>
 
@@ -16,27 +16,42 @@ Free, open source and written in [Blood](https://blood-lang.org). A 2.8 MB downl
 
 ## Install
 
-Paste this in Terminal and press Return:
+### [Download Eave.dmg](https://github.com/KirtanUgreja/eave/releases/latest/download/Eave.dmg)
+
+1. Open `Eave.dmg` and drag Eave to **Applications**.
+2. Open your Applications folder and double-click Eave. macOS blocks it the first time. Press **Done**, not Move to Trash.
+3. Now open **System Settings → Privacy & Security**, scroll down to **Security** and press **Open Anyway**.
+4. Enter your Mac's password. If macOS asks once more, press **Open**.
+5. Press **Allow** when Eave asks for Accessibility, its only permission. macOS 27.3 and later may call it **System & App Protection Override**.
+
+**No Open Anyway button?** It only appears after you try to open Eave and macOS blocks it, and it goes away after about an hour. Do step 2 again, then look again. Leave **Allow applications from** as it is.
+
+You approve Eave once. After that it opens normally, and a short guided tour shows you every move.
+
+> [!NOTE]
+> macOS blocks Eave at first because Apple has not checked it. That needs a paid developer account. Only approve apps you trust: all of Eave's code is here to read.
+
+<details>
+<summary>Install with Terminal instead</summary>
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/eave/main/install.sh | sh
 ```
 
-Then press **Allow** when Eave asks for Accessibility, its only permission. A short guided tour shows you every move.
+[The script](install.sh) checks that the download is complete and signed by this project before it installs anything, and you can skip steps 1 to 4. macOS 26.4 and later may warn you about pasting into Terminal.
 
-> [!NOTE]
-> Apple has not checked this app, because that needs a paid developer account. [The install script](install.sh) checks that the download is complete and signed by this project before it installs anything.
+</details>
 
-To remove Eave, run the same line with `| sh -s -- --remove` at the end.
+To remove Eave, quit it and delete it from Applications.
 
 ## Help me make more free apps
 
 > [!IMPORTANT]
 > **I want to keep making small, free Mac apps, and I want anyone to be able to open them.**
 >
-> Today you need Terminal to install Eave. That shuts out people who have never used it.
+> Today macOS blocks Eave the first time you open it, and you have to approve it in System Settings. That puts many people off.
 >
-> An Apple developer account would fix that. It costs $99 a year, and one account covers every app I make. Each one could be a normal DMG: download it, open it, done.
+> An Apple developer account would fix that. It costs $99 a year, and one account covers every app I make. Each one would simply open: download it, drag it, done.
 >
 > If Eave makes your day a little easier, you can help make the next app easier for everyone. Sponsorship is by email only: **[ugrejakirtan0@gmail.com](mailto:ugrejakirtan0@gmail.com)**.
 
@@ -90,7 +105,7 @@ Eave is written in [Blood](https://blood-lang.org), a new language from the make
 
 | Mac download | Size |
 |---|---|
-| **Eave** 0.4.0 | **2.8 MB** |
+| **Eave** 0.6.0 | **2.5 MB** |
 | [Rimlet](https://www.rimlet.app) 1.0.5, the app that inspired it | 14.9 MB |
 
 <sub>Checked on 1 January 2027. Rimlet also runs on Intel Macs, which accounts for some of the difference.</sub>
