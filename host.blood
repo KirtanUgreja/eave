@@ -1,0 +1,148 @@
+/// What differs between macOS and Windows: names, keys, and which parts of Eave each of them has.
+namespace eave
+
+pub fn windows() -> bool { std.os.windows() }
+
+/// This app, as `Mac.front_app` names it.
+pub fn own_id() -> str { if windows() { "eave.exe" } else { "io.github.kirtanugreja.eave" } }
+
+/// What people call the thing under their finger, and the computer.
+pub fn pad_word() -> str { if windows() { "touchpad" } else { "trackpad" } }
+pub fn computer() -> str { if windows() { "PC" } else { "Mac" } }
+
+/// The Shortcuts app, a tap felt in the trackpad and updates that install themselves are macOS's only.
+pub fn has_shortcuts() -> bool { !windows() }
+pub fn has_haptics() -> bool { !windows() }
+pub fn has_updates() -> bool { !windows() }
+/// macOS asks before an app may press keys.
+pub fn has_permission() -> bool { !windows() }
+
+/// The names of `SYSTEM`'s actions, in its order.
+pub fn system_name(i: u64) -> str {
+    if windows() {
+        if SYSTEM[i].key == "mission" { return "Task View" }
+        if SYSTEM[i].key == "control" { return "Quick Settings" }
+    }
+    SYSTEM[i].name.clone()
+}
+
+/// The keys that can be asked for, in the order of `key_bits`. Windows never hears of the Fn key.
+pub fn key_signs() -> Vec<str> {
+    if windows() { ["No key", "Shift", "Ctrl", "Alt", "Windows"] } else { ["No key", "⇧ Shift", "⌃ Control", "⌥ Option", "⌘ Command", "fn"] }
+}
+
+/// The name of the key chosen, for a sentence. Settings from a Mac may ask for one that Windows lacks.
+pub fn key_sign(i: u64) -> str {
+    let all = key_signs()
+    all[std.num.min(i, all.len() - 1)].clone()
+}
+
+/// The arrow keys, as `Mac.key` takes them.
+pub fn arrow(right: bool) -> u32 { if windows() { if right { 0x27 } else { 0x25 } } else if right { 124 } else { 123 } }
+
+/// Does what a `SYSTEM` action says.
+pub fn act(key: str) needs { Mac } {
+    match key {
+        "mute" => { Mac.media_key(7, 0); return }
+        "play" => { Mac.media_key(16, 0); return }
+        _ => {}
+    }
+    if windows() {
+        match key {
+            "screenshot" => Mac.key(0x53, 9)
+            "mission" => Mac.key(0x09, 8)
+            "control" => Mac.key(0x41, 8)
+            "desktop" => Mac.key(0x44, 8)
+            "lock" => Mac.key(0, 8)
+            _ => {}
+        }
+        return
+    }
+    match key {
+        "screenshot" => { let _ = Mac.open(std.bytes.of_str("/System/Applications/Utilities/Screenshot.app")) }
+        "mission" => { let _ = Mac.open(std.bytes.of_str("/System/Applications/Mission Control.app")) }
+        "control" => Mac.key(8, 16)
+        "desktop" => Mac.key(103, 16)
+        "lock" => Mac.key(12, 10)
+        _ => {}
+    }
+}
+
+/// A symbol by its macOS name. Windows draws symbols from a font of its own, which has fewer.
+pub fn symbol_name(name: str) -> str {
+    if !windows() { return name.clone() }
+    match name {
+        "speaker.fill" | "speaker.wave.2.fill" | "speaker.wave.3.fill" => "speaker.wave.2"
+        "speaker.slash.fill" => "speaker.slash"
+        "sun.max.fill" | "sun.min.fill" => "sun.max"
+        "playpause.fill" => "play.fill"
+        "forward.fill" => "chevron.right"
+        "backward.fill" => "chevron.left"
+        "rectangle.3.group" | "square.stack" => "rectangle.stack"
+        "switch.2" => "slider.horizontal.3"
+        "menubar.dock.rectangle" => "display"
+        "app.badge" => "macwindow"
+        "rectangle.lefthalf.inset.filled" => "app.dashed"
+        "square.grid.2x2" | "square.grid.2x2.fill" => "sidebar.left"
+        "nosign" => "minus"
+        _ => name.clone()
+    }
+}
+
+/// How far down a screen that starts at `y` a panel goes: macOS counts up from the bottom, Windows down from the top.
+pub fn down_screen(y: f32, screen_h: f32, panel_h: f32, from_top: f32) -> f32 {
+    if windows() { y + from_top } else { y + screen_h - panel_h - from_top }
+}
+
+/// Blood's windows on Windows have no glass behind them and do not draw the icons of files, so panels
+/// there are solid, and Eave hands the icons over itself. Here are those it has handed over.
+pub struct Picture { pub path: str, pub win: Win, pub image: ui.ImageId }
+
+/// The side of such an icon, in points of the picture.
+pub const ICON_SIDE: u64 = 96
+
+/// The file an item's icon comes from. An open app carries its process id ahead of its path.
+pub fn icon_path(it: Item) -> str {
+    let part = it.target.split("\t")
+    part[part.len() - 1].clone()
+}
+
+/// The icon of the app at `path`, in window `win`.
+pub fn app_icon(mut v: ui.View<Msg>, l: Look, pictures: Vec<Picture>, win: Win, path: str, pt: f32) {
+    if !windows() { v.icon("icon", path, ui.Size { w: pt, h: pt }, ui.IconSpec { kind: .File }); return }
+    for p in pictures {
+        if p.win == win && p.path == path && !p.image.is_none() { v.image("icon", ui.Size { w: pt, h: pt }, p.image); return }
+    }
+    let blank = v.style(ui.Style { bg: .Some(l.key), radius: pt * 0.22, corners: .Squircle })
+    v.row("icon", ui.Box { w: fixed(pt), h: fixed(pt), align: .Center, justify: .Center, style: blank }) { mut v => symbol(mut v, "symbol", "app.badge", pt * 0.4, l.muted) }
+}
+
+/// The apps whose icons window `win` shows now.
+pub fn icons_in(s: State, win: Win) -> Vec<str> {
+    let out: Vec<str> = []
+    if win == .Hud { for it in s.hud.items { if it.kind == .App { out.push(icon_path(it)) } } }
+    if win == .Main {
+        for it in s.cfg.items { if it.kind == .App { out.push(icon_path(it)) } }
+        for it in s.cfg.corners { if it.kind == .App && !it.target.is_empty() { out.push(icon_path(it)) } }
+        for a in s.cfg.apps { out.push(a.path.clone()) }
+        if s.tour.on() { for it in default_items() { if it.kind == .App { out.push(icon_path(it)) } } }
+    }
+    out
+}
+
+/// The first icon window `win` shows that it has not been given.
+pub fn icon_missing(s: State, win: Win) -> Option<str> {
+    for path in icons_in(s, win) {
+        let have = false
+        for p in s.pictures { if p.win == win && p.path == path { have = true } }
+        if !have { return .Some(path.clone()) }
+    }
+    .None
+}
+
+/// Forgets what a window that closed was given.
+pub fn State.forget_icons(mut s: State, win: Win) {
+    let kept: Vec<Picture> = []
+    for p in s.pictures { if p.win != win { kept.push(Picture { path: p.path.clone(), win: p.win, image: p.image }) } }
+    s.pictures = move kept
+}

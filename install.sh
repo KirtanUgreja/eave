@@ -13,7 +13,6 @@ main() {
     signer='identifier "io.github.kirtanugreja.eave" and certificate leaf = H"9e5e5278e3bb525d8df7adde44db96e3adb0c33b"'
 
     [ "$(uname -s)" = Darwin ] || stop "Eave is a Mac app."
-    [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ] || stop "Eave needs a Mac with Apple silicon (M1 or later)."
     [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 15 ] || stop "Eave needs macOS 15 or later."
 
     folder=${EAVE_TO:-/Applications}
@@ -36,6 +35,10 @@ main() {
     (cd "$work" && shasum -a 256 -c Eave.zip.sha256 >/dev/null 2>&1) || stop "The download is damaged. Nothing was installed."
     ditto -x -k "$work/Eave.zip" "$work/new"
     codesign --verify --strict -R="$signer" "$work/new/Eave.app" 2>/dev/null || stop "The app is not signed by this project. Nothing was installed."
+    # Releases before 0.5.0 are for Apple silicon only.
+    if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" != 1 ]; then
+        file "$work/new/Eave.app/Contents/MacOS/eave" | grep -q x86_64 || stop "This release does not run on Intel Macs yet. Nothing was installed."
+    fi
 
     quit
     rm -rf "$app"

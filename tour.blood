@@ -157,9 +157,9 @@ fn verb(e: EdgeCfg, i: u64) -> str {
 const SIDE: [str; 4] = ["left", "right", "top", "bottom"]
 
 fn words_for(s: State, t: Tour) -> (str, str) {
-    let key = if s.cfg.need_key > 0 { "Hold ${KEY_SIGNS[s.cfg.need_key]}, then rest" } else { "Rest" }
+    let key = if s.cfg.need_key > 0 { "Hold ${key_sign(s.cfg.need_key)}, then rest" } else { "Rest" }
     match t.stop() {
-        .Welcome => ("Your trackpad has edges.", "Now they do something. Let's try each one, with your own finger.")
+        .Welcome => ("Your ${pad_word()} has edges.", "Now they do something. Let's try each one, with your own finger.")
         .Allow => if t.done { ("That's all it needs.", "Eave can now press the volume and brightness keys for you.") }
             else { ("First, one permission.", "Accessibility lets a slide press the volume and brightness keys. Nothing else is asked for.") }
         .Slide(i) => {
@@ -174,10 +174,10 @@ fn words_for(s: State, t: Tour) -> (str, str) {
                         ("You chose ${items[std.num.min(t.pick, items.len() - 1)].name}.", "Outside this tour, lifting your finger opens it. A second finger cancels.")
                     }
                 }
-            } else { (verb(e, i), "$key one finger on the ${SIDE[i]} edge of your trackpad, and slide.") }
+            } else { (verb(e, i), "$key one finger on the ${SIDE[i]} edge of your ${pad_word()}, and slide.") }
         }
         .Corner => if t.done { ("Two light taps.", "Give each corner an app or an action on the Edges page.") }
-            else { ("Double-tap a corner", "${if s.cfg.need_key > 0 { "Hold ${KEY_SIGNS[s.cfg.need_key]}, then tap" } else { "Tap" }} twice, lightly. Don't press the trackpad in.") }
+            else { ("Double-tap a corner", "${if s.cfg.need_key > 0 { "Hold ${key_sign(s.cfg.need_key)}, then tap" } else { "Tap" }} twice, lightly. Don't press the ${pad_word()} in.") }
         .Finish => ("You're ready.", "Close the window and Eave keeps working. It sleeps until you touch an edge.")
     }
 }
@@ -369,7 +369,7 @@ fn effect(mut v: ui.View<Msg>, l: Look, s: State, t: Tour) {
             let items = tour_items(s.cfg)
             let shelf = v.style(ui.Style { bg: .Some(rgb(0x2b2b2f)), radius: 24.0, corners: .Squircle, border_w: 1.0, border: .Some(l.rim) })
             v.row("shelf", ui.Box { w: fixed(items.len().to_f32() * 58.0 + 20.0), h: fixed(76.0), style: shelf }) { mut v =>
-                draw_row(mut v, l, Settings { show_name: false, ..s.cfg.clone() }, items, std.num.min(t.pick, items.len() - 1), 58.0)
+                draw_row(mut v, l, s.pictures, .Main, Settings { show_name: false, ..s.cfg.clone() }, items, std.num.min(t.pick, items.len() - 1), 58.0)
             }
         }
     }
@@ -414,7 +414,7 @@ pub fn draw_tour(mut v: ui.View<Msg>, s: State, t: Tour) {
         v.spacer("g2", fixed(1.0), fixed(20.0))
         v.col("effect", ui.Box { h: fixed(84.0), align: .Center, justify: .Center }) { mut v =>
             if t.stop() == .Allow && !t.done { button(mut v, l, "allow", "Open System Settings…", true, .Allow) }
-            else if last { v.text("again", "See this again any time: menu bar icon, then Guided Tour.", ink(mut v, 13.0, ui.FACE_REGULAR, l.muted)) }
+            else if last { v.text("again", if windows() { "See this again any time: right-click the icon near the clock, then Guided Tour." } else { "See this again any time: menu bar icon, then Guided Tour." }, ink(mut v, 13.0, ui.FACE_REGULAR, l.muted)) }
             else { effect(mut v, l, s, t) }
         }
         v.space()

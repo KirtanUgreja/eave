@@ -1,4 +1,4 @@
-/// The macOS services in `native/edge_mac.m`.
+/// The services of the system: `native/edge_mac.m` on macOS, `native/edge_win.c` on Windows.
 namespace eave
 
 pub const EV_FRAME: u32 = 1
@@ -22,11 +22,13 @@ pub const EV_NEWS: u32 = 6
     pub t: f64 = 0.0
 }
 
-/// What the app asks of macOS. Tests provide a pretend one.
+/// What the app asks of the system. Tests provide a pretend one.
 pub service Mac {
     fn start() -> i32
     fn next(mut e: Event) -> u32
     fn drain()
+    /// 1 while `next` has something. Windows has no `start` handle to wait on, so it is asked after each turn.
+    fn waiting() -> u32
     fn hold(on: u32, x: f32, y: f32)
     fn pointer(mut x: f32, mut y: f32)
     fn bands(l: f32, r: f32, t: f32, b: f32, live: u32)
@@ -64,6 +66,8 @@ pub service Mac {
     fn reopen()
     /// Where this app is.
     fn bundle(mut out: [u8]) -> u32
+    /// The icon of the app at `path`, `side` points square, on Windows. macOS draws them by itself.
+    fn icon(path: [u8], side: u32, mut out: [u8]) -> u32
 }
 
 /// The C entry points themselves.
@@ -73,6 +77,7 @@ pub extern service MacNative {
     fn start() -> i32 = "eg_start"
     fn next(mut e: Event) -> u32 = "eg_next"
     fn drain() = "eg_drain"
+    fn waiting() -> u32 = "eg_waiting"
     fn hold(on: u32, x: f32, y: f32) = "eg_hold"
     fn pointer(mut x: f32, mut y: f32) = "eg_pointer"
     fn bands(l: f32, r: f32, t: f32, b: f32, live: u32) = "eg_bands"
@@ -107,12 +112,14 @@ pub extern service MacNative {
     fn update() = "eg_update"
     fn reopen() = "eg_reopen"
     fn bundle(mut out: [u8]) -> u32 = "eg_bundle"
+    fn icon(path: [u8], side: u32, mut out: [u8]) -> u32 = "eg_icon"
 }
 
 pub layer Mac.Live: Mac needs { MacNative } {
     fn start() -> i32 { MacNative.start() }
     fn next(mut e: Event) -> u32 { MacNative.next(mut e) }
     fn drain() { MacNative.drain() }
+    fn waiting() -> u32 { MacNative.waiting() }
     fn hold(on: u32, x: f32, y: f32) { MacNative.hold(on, x, y) }
     fn pointer(mut x: f32, mut y: f32) { MacNative.pointer(mut x, mut y) }
     fn bands(l: f32, r: f32, t: f32, b: f32, live: u32) { MacNative.bands(l, r, t, b, live) }
@@ -147,6 +154,7 @@ pub layer Mac.Live: Mac needs { MacNative } {
     fn update() { MacNative.update() }
     fn reopen() { MacNative.reopen() }
     fn bundle(mut out: [u8]) -> u32 { MacNative.bundle(mut out) }
+    fn icon(path: [u8], side: u32, mut out: [u8]) -> u32 { MacNative.icon(path, side, mut out) }
 }
 
 /// The first `n` bytes of a native reply as text; empty if it is not UTF-8.

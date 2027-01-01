@@ -48,7 +48,7 @@ const LIGHTS: [[u32; 4]; 4] = [
 /// One colour for everything, by its place in the settings. Place 0 is a light for each action, 6
 /// follows macOS and 7 is the first of these again, on its own.
 pub const ACCENTS: [u32; 6] = [0xd62a56, 0x257a4c, 0x5661d6, 0xa65f0c, 0x8d45c4, 0x65666c]
-pub const ACCENT_NAMES: [str; 8] = ["One for each action", "Green", "Indigo", "Amber", "Violet", "Graphite", "Same as macOS", "Ember"]
+pub const ACCENT_NAMES: [str; 8] = ["One for each action", "Green", "Indigo", "Amber", "Violet", "Graphite", "Same as the system", "Ember"]
 /// The order they are offered in.
 pub const ACCENT_ORDER: [u64; 8] = [0, 7, 1, 2, 3, 4, 5, 6]
 
@@ -120,7 +120,15 @@ pub fn backdrop(dark: bool, radius: f32) -> ui.GlassKnobs {
 
 /// Laid over the whole of the glass. The glass takes on the brightness of what is behind the window, and its
 /// own tint hardly changes that: over a white page, dark glass is a middle grey that swallows light text.
-pub fn Look.veil(l: Look) -> ui.Color { if l.dark { rgb(0x161618).with_alpha(0.8) } else { rgb(0xf1f2f4).with_alpha(0.72) } }
+pub fn Look.veil(l: Look) -> ui.Color {
+    if windows() { return rgb(if l.dark { 0x1c1c1f } else { 0xf1f2f4 }) }
+    if l.dark { rgb(0x161618).with_alpha(0.8) } else { rgb(0xf1f2f4).with_alpha(0.72) }
+}
+
+/// What a panel without a frame of its own is drawn on: the veil, and round corners where there is no glass to give them.
+pub fn Look.panel(l: Look, radius: f32) -> ui.Style {
+    if windows() { ui.Style { bg: .Some(l.veil()), radius, border_w: 1.0, border: .Some(l.rim) } } else { ui.Style { bg: .Some(l.veil()) } }
+}
 
 pub fn fixed(pt: f32) -> ui.Sizing { ui.Sizing.Fixed { pt } }
 
@@ -132,7 +140,7 @@ pub fn ink(mut v: ui.View<Msg>, size: f32, face: u8, color: ui.Color) -> ui.Styl
 }
 
 pub fn symbol(mut v: ui.View<Msg>, key: str, name: str, pt: f32, color: ui.Color) {
-    v.system_symbol(key, name, pt + 6.0, pt, 1, .Color { color })
+    v.system_symbol(key, symbol_name(name), pt + 6.0, pt, 1, .Color { color })
 }
 
 pub fn heading(mut v: ui.View<Msg>, l: Look, title: str, detail: str) {

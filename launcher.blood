@@ -6,12 +6,8 @@ pub fn system_symbol(key: str) -> str {
     "questionmark"
 }
 
-pub fn item_icon(mut v: ui.View<Msg>, l: Look, it: Item, pt: f32) {
-    if it.kind == .App {
-        let part = it.target.split("\t")
-        v.icon("icon", part[part.len() - 1], ui.Size { w: pt, h: pt }, ui.IconSpec { kind: .File })
-        return
-    }
+pub fn item_icon(mut v: ui.View<Msg>, l: Look, pictures: Vec<Picture>, win: Win, it: Item, pt: f32) {
+    if it.kind == .App { app_icon(mut v, l, pictures, win, icon_path(it), pt); return }
     // An app's icon keeps a clear margin inside its box. This tile leaves the same one, so they look alike in a row.
     let d = std.f32.round(pt * 0.82)
     let tile = v.style(ui.Style { bg: .Some(l.key), radius: d * 0.25, corners: .Squircle })
@@ -35,7 +31,7 @@ pub fn first_shown(at: u64, count: u64) -> u64 {
 const ICON_ON: f32 = 0.78
 const ICON_OFF: f32 = 0.6
 
-pub fn draw_row(mut v: ui.View<Msg>, l: Look, cfg: Settings, items: Vec<Item>, at: u64, cell: f32) {
+pub fn draw_row(mut v: ui.View<Msg>, l: Look, pictures: Vec<Picture>, win: Win, cfg: Settings, items: Vec<Item>, at: u64, cell: f32) {
     // Nothing is asked for while it is empty, so the highlight starts in place the next time it opens.
     if items.is_empty() { return }
     let first = first_shown(at, items.len())
@@ -55,7 +51,7 @@ pub fn draw_row(mut v: ui.View<Msg>, l: Look, cfg: Settings, items: Vec<Item>, a
                     v.row_ix(i, ui.Box { w: fixed(cell), h: fixed(cell), align: .Center, justify: .Center }) { mut v =>
                         let k = v.spring("size", if i == at { ICON_ON } else { ICON_OFF }, motion.SNAP)
                         let zoom = v.style(ui.Style { scale: k / ICON_ON })
-                        v.row("zoom", ui.Box { w: .Hug, h: .Hug, style: zoom }) { mut v => item_icon(mut v, l, items[i], std.f32.round(cell * ICON_ON)) }
+                        v.row("zoom", ui.Box { w: .Hug, h: .Hug, style: zoom }) { mut v => item_icon(mut v, l, pictures, win, items[i], std.f32.round(cell * ICON_ON)) }
                     }
                 }
             }
@@ -80,6 +76,6 @@ pub const HUD_RADIUS: f32 = 30.0
 
 pub fn draw_hud(s: State, mut v: ui.View<Msg>) {
     let l = look(s.cfg, s.sys_dark, s.sys_accent)
-    let veil = v.style(ui.Style { bg: .Some(l.veil()) })
-    v.col("root", ui.Box { h: .Fill, style: veil }) { mut v => draw_row(mut v, l, s.cfg, s.hud.items, s.hud.at, hud_cell(s.cfg.size)) }
+    let veil = v.style(l.panel(HUD_RADIUS))
+    v.col("root", ui.Box { h: .Fill, style: veil }) { mut v => draw_row(mut v, l, s.pictures, .Hud, s.cfg, s.hud.items, s.hud.at, hud_cell(s.cfg.size)) }
 }

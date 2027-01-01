@@ -27,7 +27,7 @@ Good ideas are sometimes turned down because they do not fit this list. The lice
 
 ## Set up
 
-You need an Apple silicon Mac with macOS 15 or later, the Xcode Command Line Tools and [Blood](https://blood-lang.org) 0.0.28. Newer versions of Blood may need changes to the code.
+You need an Apple silicon Mac with macOS 15 or later, because Blood does not run on Intel Macs (what it builds does), the Xcode Command Line Tools and [Blood](https://blood-lang.org) 0.0.28. Newer versions of Blood may need changes to the code.
 
 [Fork Eave](https://github.com/KirtanUgreja/eave/fork), then run this with your GitHub name in place of `YOUR-NAME`:
 

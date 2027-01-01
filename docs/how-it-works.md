@@ -17,6 +17,7 @@ flowchart LR
 | `screens.blood`, `launcher.blood`, `widgets.blood` | The interface |
 | `news.blood` | Offering a newer version |
 | `sys.blood`, `native/edge_mac.m` | The macOS side: touches, keys, menu bar, and putting an update in place |
+| `host.blood`, `native/edge_win.c` | What differs on Windows, and the Windows side |
 | `native/updates_mac.m` | The helper that goes online |
 
 ## Asleep until needed
@@ -33,6 +34,25 @@ flowchart LR
 - `bundle.sh` turns on the hardened runtime, so other programs cannot load code into the app or attach to it to borrow its Accessibility permission.
 - There are no secrets in the app. Anyone can read this code, and that gives them no way in.
 - It cannot protect a Mac that already runs malware as you.
+
+## On Windows
+
+The Windows build is young. It has the edges, corners, launcher, per-app edges and tour. It differs in this:
+
+- It reads a precision touchpad's own reports through Raw Input, which is public and documented. Other touchpads do not work.
+- **There is no seal.** Windows has nothing like `seal` that an app can put on itself, so nothing but its own code keeps Eave offline there.
+- To ignore touches just after typing, it is told that a key was pressed. It reads the time, and never fetches which key.
+- Volume goes through the volume keys. Brightness goes through WMI, and only works on a built-in screen.
+- It cannot act while an app that runs as administrator is in front, because Windows forbids it.
+- It has no updates, Apple shortcuts or haptics, and its windows are solid, not glass.
+
+```sh
+docker build --build-arg ACCEPT_MS_LICENSE=yes -f windows/build.Dockerfile -t eave-win-build windows   # once
+./windows/build.sh    # dist/windows/Eave.exe
+./windows/test.sh     # runs it under Wine
+```
+
+The first line downloads Microsoft's libraries, and accepts their license. Wine is not Windows, so GitHub also builds and tests each push to the `windows` branch on a real one. Neither has a touchpad: both pretend the touches.
 
 ## Work on it
 

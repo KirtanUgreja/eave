@@ -1,0 +1,39 @@
+# Builds Eave on real Windows, runs its tests, and keeps the exe and pictures of it for a week.
+name: Windows
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.ps1 -OutFile $env:RUNNER_TEMP\install.ps1
+          & $env:RUNNER_TEMP\install.ps1 -Version 0.0.28
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -Append $env:GITHUB_PATH
+      - name: Build
+        shell: pwsh
+        run: ./windows/build.ps1
+      - name: Blood tests
+        shell: pwsh
+        run: blood test; exit $LASTEXITCODE
+      - name: Run it
+        if: always()
+        shell: pwsh
+        run: ./windows/test.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eave-windows
+          path: |
+            dist/windows/Eave.exe
+            dist/windows/shots
+            dist/windows/eave.log
+          retention-days: 7

@@ -108,7 +108,7 @@ fn top_bar(mut v: ui.View<Msg>, l: Look, s: State) {
 fn edges_page(mut v: ui.View<Msg>, l: Look, s: State) {
     // Each of these fits on one line beside the button, which the height of the window counts on.
     let detail = if !s.cfg.enabled { "Eave is paused. Turn it on at the top right." }
-        else if s.cfg.need_key > 0 { "Hold ${KEY_SIGNS[s.cfg.need_key]} to slide on a strip or double-tap a corner. Click either to change it." }
+        else if s.cfg.need_key > 0 { "Hold ${key_sign(s.cfg.need_key)} to slide on a strip or double-tap a corner. Click either to change it." }
         else { "Slide on the strips, double-tap the corners. Click either to change it." }
     let own = s.cfg.app_ix(s.view)
     if own is .Some(at) && s.cfg.enabled {
@@ -116,17 +116,17 @@ fn edges_page(mut v: ui.View<Msg>, l: Look, s: State) {
         v.row("own", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
             let same = s.cfg.apps[at].edges == s.cfg.edges
             let about = if same { "Same as All apps so far. Click a strip to change it." } else { "Used only while $name is in front." }
-            heading(mut v, l, "Edges for $name", "$about${if s.cfg.need_key > 0 { " Hold ${KEY_SIGNS[s.cfg.need_key]} to slide." } else { "" }}")
+            heading(mut v, l, "Edges for $name", "$about${if s.cfg.need_key > 0 { " Hold ${key_sign(s.cfg.need_key)} to slide." } else { "" }}")
             glass_button(mut v, l, "remove", "Remove Setup", .RemoveOwn)
         }
     } else {
         v.row("own", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-            heading(mut v, l, "Run a finger along any edge of your trackpad", detail)
+            heading(mut v, l, "Run a finger along any edge of your ${pad_word()}", detail)
             glass_button(mut v, l, "tour", "Guided Tour", .TourStart)
         }
     }
     if s.devices == 0 {
-        card(mut v, l, "none") { mut v => row(mut v, l, "row", "No trackpad found", "Connect a Magic Trackpad, or open the lid.") { mut _v => } }
+        card(mut v, l, "none") { mut v => row(mut v, l, "row", "No ${pad_word()} found", if windows() { "Eave needs a precision touchpad. Settings, Bluetooth & devices, Touchpad says whether yours is one." } else { "Connect a Magic Trackpad, or open the lid." }) { mut _v => } }
     } else if s.allowed == 0 {
         card(mut v, l, "warn") { mut v =>
             row(mut v, l, "ax", "Eave needs your permission", "Allow Accessibility, so a slide can press the volume, brightness and arrow keys.") { mut v =>
@@ -183,7 +183,7 @@ fn app_chip(mut v: ui.View<Msg>, l: Look, s: State, i: u64) {
         v.describe_label(if adding { "Add an app with its own edges" } else { "Edges for $name" })
         if !adding { v.describe_radio(on) }
         if i == 0 || adding { symbol(mut v, "icon", if adding { "plus" } else { "square.stack" }, 12.0, l.text) }
-        else { v.icon("icon", s.cfg.apps[i - 1].path, ui.Size { w: 18.0, h: 18.0 }, ui.IconSpec { kind: .File }) }
+        else { app_icon(mut v, l, s.pictures, .Main, s.cfg.apps[i - 1].path, 18.0) }
         v.text("name", short(name, NAME_MOST), words)
     }
 }
@@ -328,7 +328,7 @@ fn corner_key(mut v: ui.View<Msg>, l: Look, s: State, i: u64, wide: bool) {
             v.describe_label("${CORNER_NAMES[i]}: ${if empty { "Nothing" } else { it.name }}")
             v.describe_radio(on)
             if empty { symbol(mut v, "plus", "plus", 12.0, if on { l.text } else { l.muted }) }
-            else if it.kind == .App { item_icon(mut v, l, it, 28.0) }
+            else if it.kind == .App { item_icon(mut v, l, s.pictures, .Main, it, 28.0) }
             else { symbol(mut v, "icon", if it.kind == .Shortcut { "square.2.layers.3d" } else { system_symbol(it.target) }, 16.0, l.text) }
         }
     }
@@ -365,16 +365,16 @@ fn corner_card(mut v: ui.View<Msg>, l: Look, s: State, i: u64) {
                             tile(mut v, l, n, w, 48.0, short(name, 20), "app.badge", l.text, glow, .Some(on), "Double tap: $name", .CornerApp)
                         } else if n == 8 { tile(mut v, l, n, w, 48.0, "Nothing", "nosign", l.muted, l.muted, .Some(empty), "Double tap: Nothing", .CornerNone) } else {
                             let a = SYSTEM[n - 1]
-                            tile(mut v, l, n, w, 48.0, a.name, a.symbol, l.text, glow, .Some(it.kind == .System && it.target == a.key), "Double tap: ${a.name}", .CornerSystem(n - 1))
+                            tile(mut v, l, n, w, 48.0, system_name(n - 1), a.symbol, l.text, glow, .Some(it.kind == .System && it.target == a.key), "Double tap: ${system_name(n - 1)}", .CornerSystem(n - 1))
                         }
                     }
                 }
             }
         }
-        row(mut v, l, "shortcut", if it.kind == .Shortcut { "Runs the shortcut “${it.name}”" } else { "Or run a shortcut" }, "Its exact name in the Shortcuts app.") { mut v =>
+        if has_shortcuts() { row(mut v, l, "shortcut", if it.kind == .Shortcut { "Runs the shortcut “${it.name}”" } else { "Or run a shortcut" }, "Its exact name in the Shortcuts app.") { mut v =>
             field(mut v, l, "draft", "Shortcut name", s.draft, 200.0) { move t => .Draft(move t) }
             button(mut v, l, "set", "Set", false, .CornerShortcut)
-        }
+        } }
     }
 }
 
@@ -443,7 +443,7 @@ fn item_row(mut v: ui.View<Msg>, l: Look, s: State, it: Item) {
             }
             symbol(mut v, "lines", "line.3.horizontal", 12.0, l.muted)
         }
-        item_icon(mut v, l, it, 30.0)
+        item_icon(mut v, l, s.pictures, .Main, it, 30.0)
         if s.editing == .Some(id) {
             field(mut v, l, "name", "Name", it.name, 220.0) { move t => .Rename(move t) }
             button(mut v, l, "done", "Done", true, .DoneEdit)
@@ -476,7 +476,7 @@ fn launcher_page(mut v: ui.View<Msg>, l: Look, s: State) {
     if !s.cfg.open_apps {
         v.row("adding", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             button(mut v, l, "add", "Add App…", true, .AddApp)
-            glass_button(mut v, l, "more", if s.add_more { "Hide Shortcuts and Actions" } else { "Add Shortcut or Action…" }, .Unfold(.AddMore))
+            glass_button(mut v, l, "more", if has_shortcuts() { if s.add_more { "Hide Shortcuts and Actions" } else { "Add Shortcut or Action…" } } else if s.add_more { "Hide Actions" } else { "Add Action…" }, .Unfold(.AddMore))
             v.space()
             glass_button(mut v, l, "restore", "Restore Default List", .RestoreItems)
         }
@@ -487,11 +487,12 @@ fn launcher_page(mut v: ui.View<Msg>, l: Look, s: State) {
                         v.row_ix(r, ui.Box { gap: 8.0 }) { mut v =>
                             for i in r * 4..std.num.min(r * 4 + 4, SYSTEM.len()) {
                                 let a = SYSTEM[i]
-                                tile(mut v, l, i, (INNER_W - 24.0) / 4.0, 40.0, a.name, a.symbol, l.text, l.text, .None, "Add ${a.name}", .AddSystem(i))
+                                tile(mut v, l, i, (INNER_W - 24.0) / 4.0, 40.0, system_name(i), a.symbol, l.text, l.text, .None, "Add ${system_name(i)}", .AddSystem(i))
                             }
                         }
                     }
                 }
+                if !has_shortcuts() { return }
                 line(mut v, l, "l0")
                 row(mut v, l, "shortcut", "Shortcut", "Its exact name in the Shortcuts app.") { mut v =>
                     field(mut v, l, "draft", "Shortcut name", s.draft, 200.0) { move t => .Draft(move t) }
@@ -516,8 +517,10 @@ fn launcher_page(mut v: ui.View<Msg>, l: Look, s: State) {
         row(mut v, l, "hold", "Also open by resting a finger", "Hold still on the edge instead of sliding.") { mut v =>
             switch(mut v, l, "switch", "Also open by resting a finger", s.cfg.by_hold, .Choose(.Opens, if s.cfg.by_hold { 0 } else { 1 }))
         }
-        line(mut v, l, "l0")
-        row(mut v, l, "haptics", "Tap as items change", "A small tap you feel in the trackpad.") { mut v => switch(mut v, l, "switch", "Tap as items change", s.cfg.haptics, .Flip(.Haptics)) }
+        if has_haptics() {
+            line(mut v, l, "l0")
+            row(mut v, l, "haptics", "Tap as items change", "A small tap you feel in the trackpad.") { mut v => switch(mut v, l, "switch", "Tap as items change", s.cfg.haptics, .Flip(.Haptics)) }
+        }
         line(mut v, l, "l1")
         slide_row(mut v, l, "spacing", "Slide between items", "Short", "Long", s.cfg.spacing, 0.04, 0.16, 0.01, l.light(action_ix(.Launcher))) { x => .Turn(.Spacing, x) }
     }
@@ -536,7 +539,7 @@ fn preview(mut v: ui.View<Msg>, l: Look, s: State) {
     let h = cell + if s.cfg.show_name { 34.0 } else { 14.0 }
     let y = v.spring("place", match s.cfg.position { 0 => 12.0, 1 => (156.0 - h) * 0.5, _ => 156.0 - h - 12.0 }, motion.SETTLE)
     v.col("pad", ui.Box { pad: ui.Insets.xy(0.0, 11.0) }) { mut v => v.col("desk", ui.Box { h: fixed(156.0), align: .Center, pad: ui.Insets { left: 0.0, top: y, right: 0.0, bottom: 0.0 }, style: desk }) { mut v =>
-        v.col("shell", ui.Box { w: fixed(cell * 5.0 + 24.0), h: fixed(h), style: shell }) { mut v => draw_row(mut v, l, s.cfg, shown, at, cell) }
+        v.col("shell", ui.Box { w: fixed(cell * 5.0 + 24.0), h: fixed(h), style: shell }) { mut v => draw_row(mut v, l, s.pictures, .Main, s.cfg, shown, at, cell) }
     } }
 }
 
@@ -550,10 +553,10 @@ fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
         .Balanced => "Skips quick or slanted touches, and those just after typing."
         .Strict => "Wants a longer, straighter slide."
     }
-    heading(mut v, l, "Settings", "These apply to every edge. Everything is saved on this Mac only.")
+    heading(mut v, l, "Settings", "These apply to every edge. Everything is saved on this ${computer()} only.")
 
     card(mut v, l, "guide") { mut v =>
-        row(mut v, l, "tour", "Guided tour", "Forgot a move? Practise each one on your own trackpad.") { mut v => button(mut v, l, "play", "Start Tour", false, .TourStart) }
+        row(mut v, l, "tour", "Guided tour", "Forgot a move? Practise each one on your own ${pad_word()}.") { mut v => button(mut v, l, "play", "Start Tour", false, .TourStart) }
     }
     section(mut v, l, "s1", "Touch")
     card(mut v, l, "touch") { mut v =>
@@ -565,7 +568,7 @@ fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
         line(mut v, l, "l1")
         v.col("key", ui.Box { gap: 8.0, pad: ui.Insets.xy(0.0, 11.0) }) { mut v =>
             v.text("title", "Only work while I hold", ink(mut v, 13.0, ui.FACE_REGULAR, l.text))
-            segments(mut v, l, "keys", KEY_SIGNS, s.cfg.need_key, INNER_W) { i => .Choose(.NeedKey, i) }
+            segments(mut v, l, "keys", key_signs(), s.cfg.need_key, INNER_W) { i => .Choose(.NeedKey, i) }
         }
     }
 
@@ -582,13 +585,14 @@ fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
         line(mut v, l, "l0")
         row(mut v, l, "window", "Show this window when it opens", "") { mut v => switch(mut v, l, "switch", "Show window", s.cfg.window_at_start, .Flip(.AtStart)) }
         line(mut v, l, "l1")
-        row(mut v, l, "menu", "Show in the menu bar", if s.cfg.menu_icon { "" } else { "Open Eave again to get this window back." }) { mut v =>
-            switch(mut v, l, "switch", "Menu bar", s.cfg.menu_icon, .Flip(.MenuIcon))
+        row(mut v, l, "menu", if windows() { "Show the icon near the clock" } else { "Show in the menu bar" }, if s.cfg.menu_icon { "" } else { "Open Eave again to get this window back." }) { mut v =>
+            switch(mut v, l, "switch", if windows() { "Icon near the clock" } else { "Menu bar" }, s.cfg.menu_icon, .Flip(.MenuIcon))
         }
     }
 
-    section(mut v, l, "news", "Updates")
+    section(mut v, l, "news", if has_updates() { "Updates" } else { "Version" })
     card(mut v, l, "updates") { mut v =>
+        if !has_updates() { row(mut v, l, "version", "Eave $VERSION for Windows", "Early version. New ones are on its GitHub page.") { mut _v => }; return }
         row(mut v, l, "daily", "Check for updates", "Once a day, a separate helper asks GitHub. Eave itself never goes online.") { mut v =>
             switch(mut v, l, "switch", "Check for updates", s.cfg.updates, .Flip(.Updates))
         }
@@ -602,9 +606,11 @@ fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
     section(mut v, l, "s4", "Skip video")
     card(mut v, l, "video") { mut v => players(mut v, l, s) }
 
+    if has_permission() {
     section(mut v, l, "s5", "Permission")
     card(mut v, l, "permissions") { mut v =>
         permission(mut v, l, "ax", "Accessibility", "Presses the volume, brightness and arrow keys for you.", s.allowed == 1)
+    }
     }
 
     v.row("foot", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets { left: 0.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -614,8 +620,6 @@ fn settings_page(mut v: ui.View<Msg>, l: Look, s: State) {
         glass_button(mut v, l, "quit", "Quit", .Quit)
     }
 }
-
-const KEY_SIGNS: [str; 6] = ["No key", "⇧ Shift", "⌃ Control", "⌥ Option", "⌘ Command", "fn"]
 
 fn accents(mut v: ui.View<Msg>, l: Look, s: State) {
     v.row("dots", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>

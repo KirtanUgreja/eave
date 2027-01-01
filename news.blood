@@ -43,7 +43,7 @@ fn State.offer_update(mut s: State) needs { Mac } {
     let w: f32 = 0.0
     let h: f32 = 0.0
     Mac.screen(mut x, mut y, mut w, mut h)
-    s.card_at = ui.app.Point { x: std.f32.round(x + w - CARD.w - 14.0), y: std.f32.round(y + h - CARD.h - 14.0) }
+    s.card_at = ui.app.Point { x: std.f32.round(x + w - CARD.w - 14.0), y: std.f32.round(down_screen(y, h, CARD.h, 14.0)) }
 }
 
 pub fn State.fetch_update(mut s: State) needs { Mac } {
@@ -100,12 +100,12 @@ pub const CARD_RADIUS: f32 = 26.0
 pub fn draw_card(s: State, mut v: ui.View<Msg>) {
     let l = look(s.cfg, s.sys_dark, s.sys_accent)
     let words = s.offer_words()
-    let veil = v.style(ui.Style { bg: .Some(l.veil()) })
+    let veil = v.style(l.panel(CARD_RADIUS))
     let title = ink(mut v, 14.0, ui.FACE_SEMIBOLD, l.text)
     let quiet = ink(mut v, 12.0, ui.FACE_REGULAR, l.on_glass())
     v.col("root", ui.Box { h: .Fill, justify: if s.on_its_way() { .Center } else { .Start }, pad: ui.Insets.xy(16.0, 14.0), style: veil }) { mut v =>
         v.row("about", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-            v.icon("icon", s.me, ui.Size { w: 44.0, h: 44.0 }, ui.IconSpec { kind: .File })
+            app_icon(mut v, l, s.pictures, .Card, s.me, 44.0)
             v.col("words", ui.Box { gap: 2.0 }) { mut v =>
                 v.text("title", words.0, title)
                 v.describe_heading()

@@ -17,7 +17,7 @@ namespace eave
 @derive(Eq, std.Json) pub struct Item { pub id: u64, pub kind: Kind, pub name: str, pub target: str }
 @derive(Eq, std.Json) pub struct Player { pub id: str, pub name: str }
 
-/// One app's own edges, used while it is in front. `id` is its bundle identifier.
+/// One app's own edges, used while it is in front. `id` is its bundle identifier, or its file's name on Windows.
 @derive(Eq, std.Json) pub struct AppEdges { pub id: str, pub name: str, pub path: str, pub edges: Vec<EdgeCfg> }
 
 @derive(Eq, std.Json) pub struct Settings {
@@ -79,6 +79,16 @@ fn item(id: u64, kind: Kind, name: str, target: str) -> Item {
 }
 
 pub fn default_items() -> Vec<Item> {
+    if windows() {
+        return [
+            item(1, .App, "File Explorer", "C:\\Windows\\explorer.exe"),
+            item(2, .App, "Microsoft Edge", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"),
+            item(3, .App, "Notepad", "C:\\Windows\\System32\\notepad.exe"),
+            item(5, .System, "Screenshot", "screenshot"),
+            item(6, .System, "Task View", "mission"),
+            item(7, .System, "Lock Screen", "lock"),
+        ]
+    }
     [
         item(1, .App, "Safari", "/Applications/Safari.app"),
         item(2, .App, "Music", "/System/Applications/Music.app"),
@@ -93,6 +103,21 @@ pub fn default_items() -> Vec<Item> {
 fn no_corners() -> Vec<Item> { [item(0, .App, "", ""), item(1, .App, "", ""), item(2, .App, "", ""), item(3, .App, "", "")] }
 
 fn player(id: str, name: str) -> Player { Player { id: id.clone(), name: name.clone() } }
+
+fn windows_players() -> Vec<Player> {
+    [
+        player("chrome.exe", "Chrome"),
+        player("msedge.exe", "Edge"),
+        player("firefox.exe", "Firefox"),
+        player("brave.exe", "Brave"),
+        player("opera.exe", "Opera"),
+        player("vivaldi.exe", "Vivaldi"),
+        player("vlc.exe", "VLC"),
+        player("mpc-hc64.exe", "MPC-HC"),
+        player("mpv.exe", "mpv"),
+        player("microsoft.media.player.exe", "Media Player"),
+    ]
+}
 
 pub fn Settings.fresh() -> Settings {
     let side = EdgeCfg { on: true, action: .Brightness, sens: 1.0, reversed: false, width: 0.09, threshold: 0.04 }
@@ -123,7 +148,7 @@ pub fn Settings.fresh() -> Settings {
         show_name: true
         menu_icon: true
         window_at_start: true
-        players: [
+        players: if windows() { windows_players() } else { [
             player("com.apple.Safari", "Safari"),
             player("com.google.Chrome", "Chrome"),
             player("org.mozilla.firefox", "Firefox"),
@@ -134,7 +159,7 @@ pub fn Settings.fresh() -> Settings {
             player("org.videolan.vlc", "VLC"),
             player("com.colliderli.iina", "IINA"),
             player("com.apple.TV", "TV"),
-        ]
+        ] }
     }
 }
 
@@ -216,6 +241,7 @@ pub fn Settings.rules(s: Settings, id: str) -> Rules {
 }
 
 pub fn folder() -> str needs { std.sys.Env } {
+    if windows() { return std.path.join(std.sys.Env.var("APPDATA") ?? "", "Eave") }
     let home = std.sys.Env.var("HOME") ?? ""
     std.path.join(home, "Library/Application Support/Eave")
 }

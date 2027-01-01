@@ -10,7 +10,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let motion: ui.MotionPref = if s.calm { .Reduced } else { .Full }
     if s.main_open {
         sh.window_with(.Main, "Eave", ui.app.WindowSpec {
-            kind: .Standard { initial_size: ui.Size { w: WIN_W, h: win_height(s) }, min: .Some(ui.Size { w: WIN_W, h: 360.0 }), toolbar: .Unified {}, close: .Ask }
+            kind: .Standard { initial_size: ui.Size { w: WIN_W, h: win_height(s) }, min: .Some(ui.Size { w: WIN_W, h: 360.0 }), toolbar: if windows() { .None } else { .Unified {} }, close: .Ask }
             theme, motion, capacity: 1024
         })
         sh.on_close(.CloseMain)
@@ -35,7 +35,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
             theme, motion, capacity: 256
         })
     }
-    sh.fd(s.fd, .Wake)
+    if !windows() { sh.fd(s.fd, .Wake) }
     // Asked for here and not where a setting changes, because what a window asks for is lost when it closes.
     if s.saving { sh.every("save", std.time.millis(400), .Save) }
     sh.on_quit(.Quit)
@@ -43,6 +43,18 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 
 pub fn draw(w: Win, s: State, mut v: ui.View<Msg>) {
     match w { .Main => draw_main(s, mut v), .Hud => draw_hud(s, mut v), .Card => draw_card(s, mut v) }
+}
+
+/// Gives window `win` the icon of the app at `path`, or a note that it has none. False while the window is not open.
+fn hand_over(mut r: ui.app.Runner<Win, Msg>, mut s: State, win: Win, path: str) -> bool needs { ui.WindowHost, Mac } {
+    let points = Vec.filled<u8>(ICON_SIDE * ICON_SIDE * 4, 0)
+    let got = Mac.icon(std.bytes.of_str(path), ICON_SIDE.to_u32(), mut points) == 1
+    let image = ui.ImageId.none()
+    let open = r.with_window(win, |mut w| { if got { image = w.upload_image(points.view_of(), ICON_SIDE, ICON_SIDE) } })
+    if !open { return false }
+    s.pictures.push(Picture { path: path.clone(), win, image })
+    r.invalidate(win)
+    true
 }
 
 pub fn main() -> u8 {
@@ -69,6 +81,19 @@ pub fn main() -> u8 {
             |w, s, mut v| draw(w, s, mut v),
             |mut s, move msg, mut cmds| update(mut s, move msg, mut cmds),
         ) {
+            if windows() {
+                // The turn that just ended let Windows deliver what it had. Any open window will do to pass it on.
+                if Mac.waiting() == 1 {
+                    for w in [Win.Main, Win.Hud, Win.Card] {
+                        if r.send(mut s, w, .Wake, |mut s, move msg, mut cmds| update(mut s, move msg, mut cmds)) { break }
+                    }
+                }
+                if !s.main_open { s.forget_icons(.Main) }
+                if !hud_wanted(s) { s.forget_icons(.Hud) }
+                for w in [Win.Main, Win.Hud] { while icon_missing(s, w) is .Some(path) { if !hand_over(mut r, mut s, w, path) { break } } }
+                if first { first = false; s.watch(); if s.main_open { Mac.front() } }
+                continue
+            }
             let dark = look(s.cfg, s.sys_dark, s.sys_accent).dark
             if !s.main_open { coated[0] = .None }
             if !hud_wanted(s) { coated[1] = .None }

@@ -1,8 +1,7 @@
 /// The app's state and what each message does to it.
 namespace eave
 
-pub const VERSION: str = "0.4.8"
-const OWN_ID: str = "io.github.kirtanugreja.eave"
+pub const VERSION: str = "0.5.0"
 
 @derive(Copy, Eq, Show) pub enum Page { Trackpad, Launcher, Settings }
 /// Parts of the window that stay folded until asked for.
@@ -111,6 +110,8 @@ pub struct State {
     pub card_at: ui.app.Point = ui.app.Point { x: 0.0, y: 0.0 }
     /// Where this app is, for its own icon.
     pub me: str = ""
+    /// The icons handed to the windows, on Windows.
+    pub pictures: Vec<Picture> = []
 }
 
 /// Share of the edge one quarter-step of volume or brightness takes: a full slide covers the range.
@@ -170,7 +171,7 @@ fn State.in_front(s: State) -> str needs { Mac } {
     let buf = Vec.filled<u8>(512, 0)
     let n = Mac.front_app(mut buf)
     let id = reply(buf, n)
-    if id == OWN_ID { return s.view.clone() }
+    if id == own_id() { return s.view.clone() }
     if s.cfg.app_ix(id) is .Some(_) { id } else { "" }
 }
 
@@ -230,7 +231,7 @@ fn State.slid(mut s: State, cfg: EdgeCfg, by: f32) needs { Mac } {
         .Video => {
             let n = steps(mut s.stepper, way * cfg.sens, SKIP_STEP)
             if n != 0 && s.in_player() {
-                for _i in 0..std.num.min(std.i64.abs(n), 6) { Mac.key(if n > 0 { 124 } else { 123 }, 0) }
+                for _i in 0..std.num.min(std.i64.abs(n), 6) { Mac.key(arrow(n > 0), 0) }
             }
         }
         .Launcher => {
@@ -291,7 +292,7 @@ fn State.open_hud(mut s: State, edge: Edge, forward: bool) needs { Mac } {
     let h: f32 = 0.0
     Mac.screen(mut x, mut y, mut w, mut h)
     let size = hud_size(s.cfg, items.len())
-    let top = match s.cfg.position { 0 => y + h - size.h - 40.0, 1 => y + (h - size.h) * 0.5, _ => y + 40.0 }
+    let top = match s.cfg.position { 0 => down_screen(y, h, size.h, 40.0), 1 => y + (h - size.h) * 0.5, _ => down_screen(y, h, size.h, h - size.h - 40.0) }
     s.hud_at = ui.app.Point { x: std.f32.round(x + (w - size.w) * 0.5), y: std.f32.round(top) }
     // Start at the end the finger is moving away from, so the whole row is ahead of it.
     let right = forward != s.cfg.edge(s.now, edge_ix(edge)).reversed
@@ -312,16 +313,7 @@ fn launch(it: Item) needs { Mac } {
             }
         }
         .Shortcut => { let _ = Mac.run_shortcut(std.bytes.of_str(it.target)) }
-        .System => match it.target {
-            "screenshot" => { let _ = Mac.open(std.bytes.of_str("/System/Applications/Utilities/Screenshot.app")) }
-            "mission" => { let _ = Mac.open(std.bytes.of_str("/System/Applications/Mission Control.app")) }
-            "control" => Mac.key(8, 16)
-            "mute" => Mac.media_key(7, 0)
-            "play" => Mac.media_key(16, 0)
-            "desktop" => Mac.key(103, 16)
-            "lock" => Mac.key(12, 10)
-            _ => {}
-        }
+        .System => act(it.target)
     }
 }
 
@@ -346,7 +338,7 @@ fn State.add_player(mut s: State, id: str, name: str) {
 
 /// Gives an app its own edges, starting as a copy of everyone else's.
 fn State.add_own(mut s: State, id: str, name: str, path: str) needs { Mac } {
-    if id.is_empty() || id == OWN_ID { return }
+    if id.is_empty() || id == own_id() { return }
     if s.cfg.app_ix(id) is .None {
         if s.cfg.apps.len() >= MAX_APPS { return }
         s.cfg.apps.push(AppEdges { id: id.clone(), name: name.clone(), path: path.clone(), edges: s.cfg.edges.clone() })
@@ -405,7 +397,7 @@ fn State.flip(mut s: State, f: Flag) needs { Mac } {
         .Login => {
             let done = Mac.set_login(if s.login { 0 } else { 1 })
             s.login = Mac.login() == 1
-            s.note = if done == 1 { "" } else { "macOS did not allow it. Move Eave to Applications and try again." }
+            s.note = if done == 1 { "" } else { if windows() { "Windows did not allow it." } else { "macOS did not allow it. Move Eave to Applications and try again." } }
         }
         .Updates => { s.cfg.updates = !s.cfg.updates; if !s.on_its_way() { s.offer = false } }
     }
@@ -439,7 +431,7 @@ pub fn State.support(s: State) -> str {
         let on = if e.on { "on" } else { "off" }
         kinds.push("  ${std.text.show(e.action)} ($on) width ${(e.width * 100.0).to_u64()}% threshold ${(e.threshold * 100.0).to_u64()}%\n")
     }
-    "Eave $VERSION\nTrackpads: ${s.devices}\nAccessibility: ${if s.allowed == 1 { "allowed" } else { "not allowed" }}\nApps with their own edges: ${s.cfg.apps.len()}\nGuard: ${std.text.show(s.cfg.guarding)}\nEdges (left, right, top, bottom):\n$kinds"
+    "Eave $VERSION${if windows() { " for Windows" } else { "" }}\nTrackpads: ${s.devices}\nAccessibility: ${if s.allowed == 1 { "allowed" } else { "not allowed" }}\nApps with their own edges: ${s.cfg.apps.len()}\nGuard: ${std.text.show(s.cfg.guarding)}\nEdges (left, right, top, bottom):\n$kinds"
 }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Fs } {
@@ -487,7 +479,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
         .AddOwn => Mac.pick_app(2)
         .PickCorner(i) => { s.corner = .Some(i); s.draft = "" }
         .CornerApp => if s.corner is .Some(i) { Mac.pick_app(CORNER_TAG + i.to_u32()) }
-        .CornerSystem(n) => if s.corner is .Some(i) { s.set_corner(i, .System, SYSTEM[n].name, SYSTEM[n].key); s.changed() }
+        .CornerSystem(n) => if s.corner is .Some(i) { s.set_corner(i, .System, system_name(n), SYSTEM[n].key); s.changed() }
         .CornerShortcut => if s.corner is .Some(i) {
             let name = s.draft.trim().clone()
             if !name.is_empty() { s.set_corner(i, .Shortcut, name, name); s.draft = ""; s.changed() }
@@ -502,7 +494,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, 
             Mac.fit(win_height(s))
             s.changed()
         }
-        .AddSystem(i) => { s.add_item(.System, SYSTEM[i].name, SYSTEM[i].key); s.changed() }
+        .AddSystem(i) => { s.add_item(.System, system_name(i), SYSTEM[i].key); s.changed() }
         .Draft(t) => s.draft = t
         .AddShortcut => {
             let name = s.draft.trim().clone()

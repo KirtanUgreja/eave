@@ -85,6 +85,13 @@ uint32_t eg_next(EgEvent *out) {
     return any;
 }
 
+uint32_t eg_waiting(void) {
+    os_unfair_lock_lock(&g_lock);
+    bool any = g_head != g_tail;
+    os_unfair_lock_unlock(&g_lock);
+    return any;
+}
+
 void eg_drain(void) {
     char buf[64];
     while (g_pipe[0] >= 0 && read(g_pipe[0], buf, sizeof buf) > 0) {}
@@ -791,6 +798,12 @@ void eg_reopen(void) {
 
 // Where this app is, for its own icon.
 uint32_t eg_bundle(uint8_t *out, size_t cap) { return give(NSBundle.mainBundle.bundlePath, out, cap); }
+
+// The interface draws icons by itself on macOS.
+uint32_t eg_icon(const uint8_t *p, size_t n, uint32_t side, uint8_t *out, size_t cap) {
+    (void)p; (void)n; (void)side; (void)out; (void)cap;
+    return 0;
+}
 
 // ---- status item, permissions, login item -------------------------------------------------------------
 

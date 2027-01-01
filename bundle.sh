@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds dist/Eave.app, or the .app given as $1.
+# Builds dist/Eave.app, or the .app given as $1, for Apple silicon and Intel both.
 #
 # The hardened runtime stops other programs from loading code into the app to borrow its
 # Accessibility permission. The signature decides who else could pose as it:
@@ -16,13 +16,16 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 new="$work/Eave.app"
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources" "$(dirname "$app")"
-blood build eave.main -o "$new/Contents/MacOS/eave"
+# One file with a half for each kind of Mac. macOS runs the half that fits.
+blood build eave.main --target macos-arm64 -o "$work/arm"
+blood build eave.main --target macos-x64 -o "$work/intel"
+lipo -create "$work/arm" "$work/intel" -output "$new/Contents/MacOS/eave"
 strip -x "$new/Contents/MacOS/eave"
 cp Info.plist "$new/Contents/Info.plist"
 # The helper that looks for a newer version, so that Eave itself never goes online.
 helper="$new/Contents/Helpers/Updates.app"
 mkdir -p "$helper/Contents/MacOS"
-clang -std=c23 -fobjc-arc -O2 -Wall -Wextra -mmacosx-version-min=15.0 -framework Foundation native/updates_mac.m -o "$helper/Contents/MacOS/eave-updates"
+clang -arch arm64 -arch x86_64 -std=c23 -fobjc-arc -O2 -Wall -Wextra -mmacosx-version-min=15.0 -framework Foundation native/updates_mac.m -o "$helper/Contents/MacOS/eave-updates"
 strip -x "$helper/Contents/MacOS/eave-updates"
 cp native/updates.plist "$helper/Contents/Info.plist"
 for about in "$new/Contents/Info.plist" "$helper/Contents/Info.plist"; do

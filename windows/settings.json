@@ -1,0 +1,115 @@
+{
+ "enabled": true,
+ "toured": true,
+ "edges": [
+  {
+   "on": true,
+   "action": "Brightness",
+   "sens": 1.0,
+   "reversed": false,
+   "width": 0.09,
+   "threshold": 0.04
+  },
+  {
+   "on": true,
+   "action": "Volume",
+   "sens": 1.0,
+   "reversed": false,
+   "width": 0.09,
+   "threshold": 0.04
+  },
+  {
+   "on": true,
+   "action": "Launcher",
+   "sens": 1.0,
+   "reversed": false,
+   "width": 0.12,
+   "threshold": 0.04
+  },
+  {
+   "on": true,
+   "action": "Launcher",
+   "sens": 1.0,
+   "reversed": false,
+   "width": 0.12,
+   "threshold": 0.04
+  }
+ ],
+ "apps": [],
+ "corners": [
+  {
+   "id": 0,
+   "kind": "App",
+   "name": "",
+   "target": ""
+  },
+  {
+   "id": 1,
+   "kind": "App",
+   "name": "",
+   "target": ""
+  },
+  {
+   "id": 2,
+   "kind": "App",
+   "name": "",
+   "target": ""
+  },
+  {
+   "id": 3,
+   "kind": "App",
+   "name": "",
+   "target": ""
+  }
+ ],
+ "guarding": "Balanced",
+ "need_key": 0,
+ "keep_pointer": true,
+ "haptics": true,
+ "items": [
+  {
+   "id": 1,
+   "kind": "App",
+   "name": "File Explorer",
+   "target": "C:\\Windows\\explorer.exe"
+  },
+  {
+   "id": 2,
+   "kind": "App",
+   "name": "Notepad",
+   "target": "C:\\Windows\\System32\\notepad.exe"
+  },
+  {
+   "id": 3,
+   "kind": "System",
+   "name": "Screenshot",
+   "target": "screenshot"
+  },
+  {
+   "id": 4,
+   "kind": "System",
+   "name": "Task View",
+   "target": "mission"
+  },
+  {
+   "id": 5,
+   "kind": "System",
+   "name": "Lock Screen",
+   "target": "lock"
+  }
+ ],
+ "next_id": 100,
+ "open_apps": false,
+ "by_hold": false,
+ "spacing": 0.08,
+ "theme": 2,
+ "accent": 0,
+ "position": 2,
+ "size": 1,
+ "show_name": true,
+ "menu_icon": true,
+ "window_at_start": true,
+ "players": [],
+ "updates": false,
+ "passed": ""
+}
