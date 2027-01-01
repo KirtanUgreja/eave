@@ -715,7 +715,10 @@ static void send_helper(bool fetch, void (^back)(NSURL *box)) {
     // macOS drops the arguments a sealed process gives an app it opens, so the errand is a note.
     if (fetch) [NSData.data writeToURL:[box URLByAppendingPathComponent:@"fetch"] atomically:NO];
     g_out = true;
+    __block bool over = false, began = false;
     void (^done)(void) = ^{
+        if (over) return;
+        over = true;
         g_out = false;
         back(box);
         [f removeItemAtURL:box error:nil];
@@ -724,8 +727,11 @@ static void send_helper(bool fetch, void (^back)(NSURL *box)) {
     c.activates = c.addsToRecentItems = c.promptsUserIfNeeded = NO;
     c.createsNewApplicationInstance = YES;
     NSURL *helper = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/Updates.app"];
+    // If macOS holds the helper back it may never answer, and the update must not wait for ever.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (!began) done(); });
     [NSWorkspace.sharedWorkspace openApplicationAtURL:helper configuration:c completionHandler:^(NSRunningApplication *a, NSError *e) {
         (void)e;
+        dispatch_async(dispatch_get_main_queue(), ^{ began = true; });
         // It may have ended by now, or never have started.
         if (a.processIdentifier <= 0) { dispatch_async(dispatch_get_main_queue(), done); return; }
         dispatch_source_t end = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)a.processIdentifier,

@@ -2,6 +2,13 @@
 
 What is new in each release, newest first. Every change raises the version, but only some versions are released, so numbers can be missing here.
 
+## 0.6.0
+
+1 January 2027 · [Download](https://github.com/KirtanUgreja/eave/releases/tag/v0.6.0)
+
+- **A DMG.** Download it, drag Eave to Applications, and allow it once in System Settings. You no longer need Terminal. The [README](README.md#install) has the steps.
+- **Fixed:** an update could wait for ever if macOS did not answer when Eave started its update helper.
+
 ## 0.4.0
 
 31 December 2026 · [Download](https://github.com/KirtanUgreja/eave/releases/tag/v0.4.0)

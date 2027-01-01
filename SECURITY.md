@@ -25,6 +25,6 @@ Only the [latest release](https://github.com/KirtanUgreja/eave/releases/latest).
 | Another program can use Eave's Accessibility permission | A Mac that already runs malware as you |
 | Eave itself goes online | A shortcut you added goes online: it runs in Apple's app |
 | The update helper reads or sends something about you | GitHub sees your IP address when the helper looks for updates, as any website does |
-| `install.sh` or an update accepts an app this project did not sign | macOS warns about a zip downloaded in a browser: Apple has not checked Eave |
+| `install.sh` or an update accepts an app this project did not sign | macOS blocks a download from a browser at first: Apple has not checked Eave |
 
 [Safety](docs/how-it-works.md#safety) says how Eave protects itself.

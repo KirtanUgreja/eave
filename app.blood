@@ -1,7 +1,7 @@
 /// The app's state and what each message does to it.
 namespace eave
 
-pub const VERSION: str = "0.4.8"
+pub const VERSION: str = "0.6.0"
 const OWN_ID: str = "io.github.kirtanugreja.eave"
 
 @derive(Copy, Eq, Show) pub enum Page { Trackpad, Launcher, Settings }
