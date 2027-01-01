@@ -52,7 +52,7 @@ docker build --build-arg ACCEPT_MS_LICENSE=yes -f windows/build.Dockerfile -t ea
 ./windows/test.sh     # runs it under Wine
 ```
 
-The first line downloads Microsoft's libraries, and accepts their license. Wine is not Windows, so GitHub also builds and tests each push to the `windows` branch on a real one. Neither has a touchpad: both pretend the touches.
+The first line downloads Microsoft's libraries, and accepts their license. Wine cannot draw Eave, and so cannot test slides either, so GitHub also builds and tests each push to the `windows` branch on a real one. Neither has a touchpad: both pretend the touches.
 
 ## Work on it
 

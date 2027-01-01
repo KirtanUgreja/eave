@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests the Windows build in Docker, under Wine with a pretend screen. Run windows/build.sh first.
-# Wine is not Windows: it says whether Eave starts, draws and acts on touches, and little about how it looks.
+# Wine is not Windows: it says whether Eave starts, keeps running and passes its native tests.
+# Its Direct3D 12 cannot draw Eave, and without drawing no touch is acted on, so slides are tested on GitHub only.
 # Pictures go to dist/windows/shots.
 set -eu
 cd "$(dirname "$0")/.."
