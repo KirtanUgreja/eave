@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="112" alt="Eave icon">
+<a href="https://eave.byku.dev"><img src="docs/images/banner.png" width="1000" alt="4 edges. Slide along your trackpad for volume, brightness and more. Eave is free and open source, for your Mac. Try it online."></a>
 
 # Eave
 
