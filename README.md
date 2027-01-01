@@ -6,7 +6,7 @@
 
 Slide along the edges of your Mac's trackpad to change the volume or brightness, skip through a video, or open an app.
 
-Free, open source and written in [Blood](https://blood-lang.org). A 2.5 MB download for Apple silicon Macs with macOS 15 or later. Intel Macs are coming soon, and Windows is planned.
+Free, open source and written in [Blood](https://blood-lang.org). A 2.5 MB download for Apple silicon Macs with macOS 15 or later. There are [test versions](#windows-and-intel-macs) for Windows and Intel Macs.
 
 <a href="https://eave.byku.dev"><img src="docs/images/film.webp" width="800" alt="The Eave film. A finger slides along each edge of a trackpad to change the volume and brightness, skip ahead and open an app."></a>
 
@@ -43,6 +43,15 @@ curl -fsSL https://raw.githubusercontent.com/KirtanUgreja/eave/main/install.sh |
 </details>
 
 To remove Eave, quit it and delete it from Applications.
+
+### Windows and Intel Macs
+
+These are test versions. **Nobody has tried either on real hardware yet.** If you're the first, please test it on your machine and [open an issue](https://github.com/KirtanUgreja/eave/issues/new/choose) to say how it went, even if everything worked.
+
+- **[Eave.exe](https://github.com/KirtanUgreja/eave/releases/download/v0.7.0/Eave.exe)** for 64-bit Windows 11 and a precision touchpad. Open it; there is nothing to install. It isn't signed, so Windows may warn you: press **More info**, then **Run anyway**. It has only been tested with pretend touches. [What is different on Windows](https://github.com/KirtanUgreja/eave/blob/windows/docs/how-it-works.md#on-windows).
+- **[Eave-Intel-test.dmg](https://github.com/KirtanUgreja/eave/releases/download/v0.7.0/Eave-Intel-test.dmg)** for Intel Macs with macOS 15 or later. Follow the steps above.
+
+There is no Linux version.
 
 ## Help me make more free apps
 
@@ -119,8 +128,7 @@ Eave is new, and one person looks after it. Two things could cause trouble:
 
 What comes next:
 
-- **Intel Macs, soon.** Eave already builds for them. It still needs testing on a real one, so [say hello](https://github.com/KirtanUgreja/eave/issues) if you have one and can help.
-- **Windows, planned.** The part that reads the trackpad has to be written again for Windows, so there is no date yet.
+- **Windows and Intel Macs.** Both have a [test version](#windows-and-intel-macs). They need people to try them on real hardware.
 
 The [changelog](CHANGELOG.md) lists what is new in each release.
 
